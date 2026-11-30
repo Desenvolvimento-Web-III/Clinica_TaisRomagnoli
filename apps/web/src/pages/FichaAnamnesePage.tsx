@@ -60,6 +60,11 @@ export function FichaAnamnesePage() {
     listarChavesContraindicacao(INITIAL_ANAMNESE_DATA),
   );
 
+  const navegarParaSecao = (section: AnamneseSectionId) => {
+    setCurrentSection(section);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   useEffect(() => {
     const uid = currentUser?.uid;
     if (!uid) {
@@ -110,7 +115,6 @@ export function FichaAnamnesePage() {
       setSavedUpdatedAt(ficha.updatedAt);
       setLiberacaoState(nextLiberacao);
       setPreviousContraindicationKeys(listarChavesContraindicacao(syncedData));
-
     });
 
     return () => {
@@ -154,7 +158,7 @@ export function FichaAnamnesePage() {
           firstErrorPath.includes('intensidade') ||
           firstErrorPath.includes('queixa')
         ) {
-          setCurrentSection('queixa');
+          navegarParaSecao('queixa');
         } else if (
           firstErrorPath.includes('gestante') ||
           firstErrorPath.includes('Circulatorios') ||
@@ -165,15 +169,15 @@ export function FichaAnamnesePage() {
           firstErrorPath.includes('Oncologico') ||
           firstErrorPath.includes('Medicamentos')
         ) {
-          setCurrentSection('saude');
+          navegarParaSecao('saude');
         } else if (
           firstErrorPath.includes('Pressao') ||
           firstErrorPath.includes('experiencia') ||
           firstErrorPath.includes('atividade')
         ) {
-          setCurrentSection('habitos');
+          navegarParaSecao('habitos');
         } else if (firstErrorPath.includes('consentimento')) {
-          setCurrentSection('consentimento');
+          navegarParaSecao('consentimento');
         }
       }
 
@@ -306,7 +310,7 @@ export function FichaAnamnesePage() {
             liberacaoMedicaObservacoes={liberacaoState.liberacaoMedicaObservacoes}
             onEdit={() => {
               setIsSuccess(false);
-              setCurrentSection('queixa');
+              navegarParaSecao('queixa');
             }}
           />
         ) : (
@@ -314,7 +318,7 @@ export function FichaAnamnesePage() {
             {/* Indicador de Etapas */}
             <AnamneseStepIndicator
               currentSection={currentSection}
-              onSectionClick={(section) => setCurrentSection(section)}
+              onSectionClick={navegarParaSecao}
               completedSections={completedSections}
             />
 
@@ -429,7 +433,7 @@ export function FichaAnamnesePage() {
                       type="button"
                       onClick={() => {
                         setCompletedSections((prev) => new Set([...prev, 'queixa']));
-                        setCurrentSection('saude');
+                        navegarParaSecao('saude');
                       }}
                       className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[var(--color-brand-strong)] px-6 py-2.5 text-sm font-semibold text-white shadow transition-colors hover:bg-[var(--color-brand-deep)]"
                     >
@@ -581,7 +585,7 @@ export function FichaAnamnesePage() {
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                     <button
                       type="button"
-                      onClick={() => setCurrentSection('queixa')}
+                      onClick={() => navegarParaSecao('queixa')}
                       className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[var(--color-border-default)] bg-white px-5 py-2.5 text-sm font-semibold text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-canvas-neutral)]"
                     >
                       ← Voltar para Queixa
@@ -590,7 +594,7 @@ export function FichaAnamnesePage() {
                       type="button"
                       onClick={() => {
                         setCompletedSections((prev) => new Set([...prev, 'saude']));
-                        setCurrentSection('habitos');
+                        navegarParaSecao('habitos');
                       }}
                       className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[var(--color-brand-strong)] px-6 py-2.5 text-sm font-semibold text-white shadow transition-colors hover:bg-[var(--color-brand-deep)]"
                     >
@@ -708,7 +712,7 @@ export function FichaAnamnesePage() {
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                     <button
                       type="button"
-                      onClick={() => setCurrentSection('saude')}
+                      onClick={() => navegarParaSecao('saude')}
                       className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[var(--color-border-default)] bg-white px-5 py-2.5 text-sm font-semibold text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-canvas-neutral)]"
                     >
                       ← Voltar para Histórico de Saúde
@@ -717,7 +721,7 @@ export function FichaAnamnesePage() {
                       type="button"
                       onClick={() => {
                         setCompletedSections((prev) => new Set([...prev, 'habitos']));
-                        setCurrentSection('consentimento');
+                        navegarParaSecao('consentimento');
                       }}
                       className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[var(--color-brand-strong)] px-6 py-2.5 text-sm font-semibold text-white shadow transition-colors hover:bg-[var(--color-brand-deep)]"
                     >
@@ -829,7 +833,7 @@ export function FichaAnamnesePage() {
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--color-border-default)]">
                     <button
                       type="button"
-                      onClick={() => setCurrentSection('habitos')}
+                      onClick={() => navegarParaSecao('habitos')}
                       className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[var(--color-border-default)] bg-white px-5 py-2.5 text-sm font-semibold text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-canvas-neutral)]"
                     >
                       ← Voltar para Hábitos
