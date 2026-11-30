@@ -74,6 +74,26 @@ describe('Anamnese Service (Functions Backend)', () => {
       expect(noBanco).toEqual(resultado);
     });
 
+    it('omite metadados de perfil ausentes para não enviar undefined ao Firestore', async () => {
+      const clienteSemMetadados: UserContext = {
+        uid: 'cliente_sem_metadados',
+        role: 'cliente',
+        isAdmin: false,
+        isClient: true,
+      };
+
+      const resultado = await salvarFichaAnamneseService({
+        input: { dados: dadosValidos },
+        usuarioAutenticado: clienteSemMetadados,
+        repo,
+      });
+
+      expect(resultado).not.toHaveProperty('clienteNome');
+      expect(resultado).not.toHaveProperty('clienteEmail');
+      expect(resultado).not.toHaveProperty('clienteTelefone');
+      expect(await repo.obterPorClienteId(clienteSemMetadados.uid)).toEqual(resultado);
+    });
+
     it('permite que a administradora salve ou altere a ficha de qualquer cliente', async () => {
       const resultado = await salvarFichaAnamneseService({
         input: { clienteId: 'cliente_123', dados: dadosValidos },
