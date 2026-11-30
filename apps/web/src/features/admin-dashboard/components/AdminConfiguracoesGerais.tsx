@@ -5,6 +5,18 @@ import {
   salvarConfiguracoesGerais,
 } from '@/services/clinic-settings-service';
 
+function mascararTelefoneBrasil(valor: string): string {
+  const digitos = valor.replace(/\D/g, '').slice(0, 11);
+  if (!digitos) return '';
+  if (digitos.length <= 2) return `(${digitos}`;
+
+  const ddd = digitos.slice(0, 2);
+  const numero = digitos.slice(2);
+  const numeroFormatado = numero.length > 4 ? `${numero.slice(0, -4)}-${numero.slice(-4)}` : numero;
+
+  return `(${ddd}) ${numeroFormatado}`;
+}
+
 export function AdminConfiguracoesGerais() {
   const [settings, setSettings] = useState<ClinicSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -196,15 +208,16 @@ export function AdminConfiguracoesGerais() {
             </label>
             <input
               id="input-telefone"
-              type="text"
+              type="tel"
+              inputMode="tel"
               minLength={8}
-              maxLength={20}
+              maxLength={15}
               value={settings.contatos?.telefone || ''}
               onChange={(e) =>
                 setSettings({
                   ...settings,
                   contatos: {
-                    telefone: e.target.value,
+                    telefone: mascararTelefoneBrasil(e.target.value),
                     whatsapp: settings.contatos?.whatsapp || '',
                     email: settings.contatos?.email || '',
                     endereco: settings.contatos?.endereco || '',
@@ -226,16 +239,17 @@ export function AdminConfiguracoesGerais() {
             </label>
             <input
               id="input-whatsapp"
-              type="text"
+              type="tel"
+              inputMode="tel"
               minLength={8}
-              maxLength={20}
+              maxLength={15}
               value={settings.contatos?.whatsapp || ''}
               onChange={(e) =>
                 setSettings({
                   ...settings,
                   contatos: {
                     telefone: settings.contatos?.telefone || '',
-                    whatsapp: e.target.value,
+                    whatsapp: mascararTelefoneBrasil(e.target.value),
                     email: settings.contatos?.email || '',
                     endereco: settings.contatos?.endereco || '',
                   },
