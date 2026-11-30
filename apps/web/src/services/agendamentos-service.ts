@@ -5,24 +5,11 @@ import {
   type AlterarAgendamentoInput,
   type AtualizarStatusAgendamentoInput,
 } from '@clinica/shared';
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  orderBy,
-  query,
-  setDoc,
-  where,
-} from 'firebase/firestore';
+import { collection, getDocs, orderBy, query, where } from 'firebase/firestore';
 import { environment } from '@/config/env';
 import { auth, db } from '@/lib/firebase';
 import type { Agendamento as UiAgendamento } from '@/features/agendamentos/types/agendamento';
-import {
-  mapFirestoreDocToService,
-  resolveLocalServiceImage,
-  type FirestoreServiceData,
-} from '@/features/services/service-firestore-repository';
+import { resolveLocalServiceImage } from '@/features/services/service-firestore-repository';
 
 /**
  * Obtém a URL base das Cloud Functions para o ambiente atual.
@@ -109,7 +96,9 @@ export async function solicitarAgendamentoBackend(
   }
 
   try {
-    const url = `${getFunctionsBaseUrl()}/solicitarAgendamento`;
+    const baseUrl = environment.availabilityApiBaseUrl;
+    if (!baseUrl) return { sucesso: false, erro: 'A API do Coolify não está configurada.' };
+    const url = `${baseUrl}/solicitarAgendamento`;
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -202,7 +191,9 @@ export async function alterarAgendamentoBackend(
   }
 
   try {
-    const url = `${getFunctionsBaseUrl()}/alterarAgendamento`;
+    const baseUrl = environment.availabilityApiBaseUrl;
+    if (!baseUrl) return { sucesso: false, erro: 'A API do Coolify não está configurada.' };
+    const url = `${baseUrl}/alterarAgendamento`;
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -347,104 +338,8 @@ export async function buscarAgendamentosAdminDoDia(
   return snapshot.docs.map((docSnap) => docSnap.data() as SharedAgendamento);
 }
 
-/** Salva uma solicitação diretamente no Firestore, usando perfil e serviço como fontes oficiais. */
-export async function criarAgendamentoFirestore(
-  input: SolicitarAgendamentoInput,
-  clienteIdSolicitado?: string,
-): Promise<{ sucesso: boolean; dados?: SharedAgendamento; erro?: string }> {
-  if (!db || !auth?.currentUser) {
-    return { sucesso: false, erro: 'Entre na sua conta para salvar o agendamento.' };
-  }
-
-  const usuario = auth.currentUser;
-  const clienteId = clienteIdSolicitado ?? usuario.uid;
-  const perfilRef = doc(db, 'clientes', clienteId);
-  const servicoRef = doc(db, 'servicos', input.servicoId);
-  let etapa = 'consultar o perfil do cliente';
-
-  try {
-    const perfilSnapshot = await getDoc(perfilRef);
-    if (!perfilSnapshot.exists()) {
-      return { sucesso: false, erro: 'O perfil deste cliente não foi encontrado no Firebase.' };
-    }
-    if (typeof perfilSnapshot.data().nome !== 'string' || !perfilSnapshot.data().nome.trim()) {
-      return { sucesso: false, erro: 'O perfil deste cliente não possui um nome válido.' };
-    }
-
-    etapa = 'consultar o serviço selecionado';
-    const servicoSnapshot = await getDoc(servicoRef);
-    if (!servicoSnapshot.exists()) {
-      return { sucesso: false, erro: 'O serviço selecionado não foi encontrado no Firebase.' };
-    }
-
-    const perfil = perfilSnapshot.data();
-    const servico = mapFirestoreDocToService(
-      servicoSnapshot.id,
-      servicoSnapshot.data() as FirestoreServiceData,
-    );
-    if (!servico.active) {
-      return { sucesso: false, erro: 'Este serviço está inativo e não pode ser agendado.' };
-    }
-
-    const inicio = new Date(input.dataHoraInicio);
-    if (Number.isNaN(inicio.getTime()) || inicio.getTime() <= Date.now()) {
-      return { sucesso: false, erro: 'Escolha uma data e horário futuros válidos.' };
-    }
-    const fim = new Date(inicio.getTime() + servico.durationMinutes * 60_000);
-    const agora = new Date().toISOString();
-    const id = `ag-${crypto.randomUUID()}`;
-    const sinalIsento = usuario.uid !== clienteId && input.isencaoSinalAdmin === true;
-    const valorSinalEmCentavos = sinalIsento
-      ? 0
-      : (servico.sinalInCents ?? Math.round(servico.priceInCents * 0.3));
-    const agendamento: SharedAgendamento = {
-      id,
-      clienteId,
-      clienteNome: String(perfil.nome ?? ''),
-      ...(typeof perfil.email === 'string' ? { clienteEmail: perfil.email } : {}),
-      ...(typeof perfil.telefone === 'string' ? { clienteTelefone: perfil.telefone } : {}),
-      servicoId: servico.id,
-      servicoNome: servico.name,
-      duracaoMinutos: servico.durationMinutes,
-      valorTotalEmCentavos: servico.priceInCents,
-      valorSinalEmCentavos,
-      saldoRestanteEmCentavos: servico.priceInCents - valorSinalEmCentavos,
-      dataHoraInicio: inicio.toISOString(),
-      dataHoraFim: fim.toISOString(),
-      intervaloAposMinutos: 30,
-      profissionalId: input.profissionalId ?? 'prof-tais-romagnoli',
-      profissionalNome: input.profissionalNome ?? 'Tais Romagnoli',
-      status: 'pendente',
-      metodoPagamento: input.metodoPagamento,
-      origem: usuario.uid === clienteId ? 'app_cliente' : 'presencial_admin',
-      sinalIsento,
-      ...(input.observacoes ? { observacoes: input.observacoes } : {}),
-      createdAt: agora,
-      updatedAt: agora,
-    };
-    etapa = 'gravar o agendamento';
-    await setDoc(doc(db, 'agendamentos', id), agendamento);
-    return { sucesso: true, dados: agendamento };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Falha ao gravar no Firestore.';
-    const firebaseCode =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? String(error.code)
-        : undefined;
-    if (
-      firebaseCode === 'permission-denied' ||
-      /missing or insufficient permissions/i.test(message)
-    ) {
-      return {
-        sucesso: false,
-        erro: `O Firebase recusou a operação ao ${etapa} (permission-denied). Confira a autorização da coleção correspondente nas Security Rules.`,
-      };
-    }
-    return {
-      sucesso: false,
-      erro: message,
-    };
-  }
+export function criarAgendamentoApi(input: SolicitarAgendamentoInput, clienteId?: string) {
+  return solicitarAgendamentoBackend(clienteId ? { ...input, clienteId } : input);
 }
 
 /**

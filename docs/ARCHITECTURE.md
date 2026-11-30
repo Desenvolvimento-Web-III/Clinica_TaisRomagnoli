@@ -15,12 +15,8 @@ administrativa do status do agendamento.
 Contratos puros comuns ao frontend e backend ficam em `@clinica/shared`; componentes React, Firebase
 e infraestrutura não.
 
-Solicitações iniciais de agendamento podem ser gravadas pelo SDK web diretamente em
-`/agendamentos`, com validação nas Security Rules contra o perfil do cliente e o serviço ativo. Esse
-fluxo só cria registros `pendente`; a confirmação, a prevenção de conflitos entre horários e as
-validações clínicas dependem de backend confiável e não são garantidas pelas regras do Firestore.
-Preço e duração são snapshots da leitura normalizada do catálogo no cliente; por isso, uma solicitação
-pendente deve ser revisada pela administradora antes de qualquer confirmação.
+Clientes e administradores criam e reagendam pela API do Coolify. O servidor verifica a ficha e as regras de agenda e grava a reserva e a notificação em uma transação por profissional. As regras bloqueiam a criação direta na coleção raiz.
+
 O endpoint de disponibilidade no Coolify consulta no servidor os agendamentos, bloqueios e horários
 fixos; ao navegador retorna somente os slots livres, sem dados pessoais de outros clientes. A mesma
 API valida o token Firebase e o papel administrativo antes de mudar o status de um agendamento,

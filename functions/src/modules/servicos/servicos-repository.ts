@@ -89,7 +89,9 @@ function mapFirestoreDocToServico(id: string, data: Record<string, unknown>): Se
   );
 
   let preco = Number(data['preco'] ?? 0);
-  let precoEmCentavos = Number(data['precoEmCentavos'] ?? data['priceInCents'] ?? 0);
+  let precoEmCentavos = Number(
+    data['precoEmCentavos'] ?? data['priceInCents'] ?? data['precoCentavos'] ?? 0,
+  );
   if (!preco && precoEmCentavos) {
     preco = precoEmCentavos / 100;
   } else if (preco && !precoEmCentavos) {
@@ -97,7 +99,9 @@ function mapFirestoreDocToServico(id: string, data: Record<string, unknown>): Se
   }
 
   let sinal = Number(data['sinal'] ?? 0);
-  let sinalEmCentavos = Number(data['sinalEmCentavos'] ?? data['sinalInCents'] ?? 0);
+  let sinalEmCentavos = Number(
+    data['sinalEmCentavos'] ?? data['sinalInCents'] ?? data['sinalCentavos'] ?? 0,
+  );
   if (!sinal && sinalEmCentavos) {
     sinal = sinalEmCentavos / 100;
   } else if (sinal && !sinalEmCentavos) {
@@ -105,6 +109,14 @@ function mapFirestoreDocToServico(id: string, data: Record<string, unknown>): Se
   }
 
   const sinalPercentual = Number(data['sinalPercentual'] ?? 30);
+  if (
+    [data['sinal'], data['sinalInCents'], data['sinalEmCentavos'], data['sinalCentavos']].every(
+      (v) => v == null,
+    )
+  ) {
+    sinalEmCentavos = Math.round((precoEmCentavos * sinalPercentual) / 100);
+    sinal = sinalEmCentavos / 100;
+  }
   const descricao = (data['descricao'] as string) || (data['description'] as string) || '';
 
   const ativo =

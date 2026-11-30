@@ -299,7 +299,7 @@ service cloud.firestore {
       // Agendamentos na subcoleção do cliente
       match /agendamentos/{agendamentoId} {
         allow read: if isOwner(uid) || isAdmin();
-        allow create: if (isOwner(uid) || isAdmin()) && hasCompleteAnamnese(uid);
+        allow create: if false;
         allow update: if isOwner(uid) || isAdmin();
         allow delete: if isAdmin();
       }
@@ -318,8 +318,7 @@ service cloud.firestore {
         resource.data.clienteId == request.auth.uid ||
         resource.data.uid == request.auth.uid
       ));
-      allow create: if validBookingCreate(request.resource.data)
-        && request.resource.data.id == agendamentoId;
+      allow create: if false;
       }
 
     function hasNoRestrictedAnamneseFieldsOnCreate(data) {
@@ -423,8 +422,7 @@ service cloud.firestore {
     // Criação direta limitada a solicitações pendentes e validadas contra perfil e serviço.
     match /agendamentos/{agendamentoId} {
       allow read: if isAdmin() || isDocOwner(resource.data);
-      allow create: if validBookingCreate(request.resource.data)
-        && request.resource.data.id == agendamentoId;
+      allow create: if false;
       allow update, delete: if false;
     }
 

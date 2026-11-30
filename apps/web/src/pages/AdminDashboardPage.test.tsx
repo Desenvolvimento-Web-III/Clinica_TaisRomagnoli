@@ -15,7 +15,12 @@ import * as clientesAdminService from '@/services/clientes-admin-service';
 import * as indicadoresAdminService from '@/services/indicadores-admin-service';
 import * as lembretesAdminService from '@/services/lembretes-admin-service';
 import * as serviceRepository from '@/features/services/service-firestore-repository';
-import { adminClientsFixture, clinicSettingsFixture, indicatorsFixture, servicesFixture } from '@/test/fixtures';
+import {
+  adminClientsFixture,
+  clinicSettingsFixture,
+  indicatorsFixture,
+  servicesFixture,
+} from '@/test/fixtures';
 import type { LembreteFilaItem } from '@/features/admin-dashboard/utils/whatsapp-reminders';
 import { AdminDashboardPage } from './AdminDashboardPage';
 import { useAuth } from '@/features/auth/auth-context';
@@ -142,14 +147,16 @@ describe('AdminDashboardPage', () => {
     );
     vi.spyOn(agendamentosService, 'alterarAgendamentoBackend');
     vi.spyOn(clientesAdminService, 'buscarClientesAdmin').mockResolvedValue(adminClientsFixture);
-    vi.spyOn(settingsService, 'buscarConfiguracoesGerais').mockResolvedValue(
-      clinicSettingsFixture,
+    vi.spyOn(settingsService, 'buscarConfiguracoesGerais').mockResolvedValue(clinicSettingsFixture);
+    vi.spyOn(indicadoresAdminService, 'consultarPainelIndicadoresAdmin').mockResolvedValue(
+      indicatorsFixture,
     );
-    vi.spyOn(indicadoresAdminService, 'consultarPainelIndicadoresAdmin').mockResolvedValue(indicatorsFixture);
-    vi.spyOn(serviceRepository, 'subscribeToServicesFromFirestore').mockImplementation((onUpdate) => {
-      onUpdate(servicesFixture);
-      return () => {};
-    });
+    vi.spyOn(serviceRepository, 'subscribeToServicesFromFirestore').mockImplementation(
+      (onUpdate) => {
+        onUpdate(servicesFixture);
+        return () => {};
+      },
+    );
     vi.spyOn(lembretesAdminService, 'gerarFilaLembretesAdmin').mockResolvedValue([
       {
         id: 'ag-1',
@@ -599,7 +606,7 @@ describe('AdminDashboardPage', () => {
         liberacaoMedicaAprovada: false,
       },
     });
-    const spySolicitar = vi.spyOn(agendamentosService, 'criarAgendamentoFirestore');
+    const spySolicitar = vi.spyOn(agendamentosService, 'criarAgendamentoApi');
 
     renderDashboard();
 
@@ -628,7 +635,7 @@ describe('AdminDashboardPage', () => {
   });
 
   it('impede criação de agendamento presencial com data ou horário no passado', async () => {
-    const spySolicitar = vi.spyOn(agendamentosService, 'criarAgendamentoFirestore');
+    const spySolicitar = vi.spyOn(agendamentosService, 'criarAgendamentoApi');
 
     renderDashboard();
 

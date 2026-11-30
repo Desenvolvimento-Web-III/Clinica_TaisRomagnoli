@@ -33,7 +33,7 @@ import {
   buscarAgendamentosAdmin,
   buscarAgendamentosAdminDoDia,
   alterarAgendamentoBackend,
-  criarAgendamentoFirestore,
+  criarAgendamentoApi,
 } from '@/services/agendamentos-service';
 import { obterFichaAnamneseApi } from '@/services/anamnese-service';
 import { buscarClientesAdmin } from '@/services/clientes-admin-service';
@@ -144,9 +144,7 @@ export function AdminDashboardPage() {
     clienteId?: string;
   } | null>(null);
   const [presencialClienteId, setPresencialClienteId] = useState('');
-  const [presencialServicoId, setPresencialServicoId] = useState(
-    '',
-  );
+  const [presencialServicoId, setPresencialServicoId] = useState('');
   const [presencialDataHora, setPresencialDataHora] = useState(obterDataHoraPresencialInicial);
   const [presencialIsencaoSinal, setPresencialIsencaoSinal] = useState(true);
   const [presencialAvaliacaoBloqueio, setPresencialAvaliacaoBloqueio] =
@@ -509,7 +507,7 @@ export function AdminDashboardPage() {
         return;
       }
 
-      const resposta = await criarAgendamentoFirestore(
+      const resposta = await criarAgendamentoApi(
         {
           clienteId: clienteSelecionado.id,
           servicoId: servicoSelecionado.id,
@@ -1022,147 +1020,147 @@ export function AdminDashboardPage() {
 
             {painelIndicadores ? (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {/* Indicador 1 */}
-              <div
-                className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
-                data-testid="indicador-agendamentos-dia"
-              >
-                <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  1. Agendamentos do Dia
-                </span>
-                <p className="mt-2 text-2xl font-black text-[var(--color-text-primary)]">
-                  {painelIndicadores.indicadores.agendamentosDoDia.total}
-                </p>
-                <p className="mt-1 text-xs text-emerald-600 font-medium">
-                  {painelIndicadores.indicadores.agendamentosDoDia.detalhe}
-                </p>
-              </div>
-
-              {/* Indicador 2 */}
-              <div
-                className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
-                data-testid="indicador-clientes-cadastrados"
-              >
-                <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  2. Clientes Cadastrados
-                </span>
-                <p className="mt-2 text-2xl font-black text-[var(--color-text-primary)]">
-                  {painelIndicadores.indicadores.clientesCadastrados.total}
-                </p>
-                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                  {painelIndicadores.indicadores.clientesCadastrados.detalhe}
-                </p>
-              </div>
-
-              {/* Indicador 3 */}
-              <div
-                className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
-                data-testid="indicador-clientes-recorrentes"
-              >
-                <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  3. Clientes Recorrentes
-                </span>
-                <p className="mt-2 text-2xl font-black text-[var(--color-brand-deep)]">
-                  {painelIndicadores.indicadores.clientesRecorrentes.total}
-                </p>
-                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                  {painelIndicadores.indicadores.clientesRecorrentes.detalhe}
-                </p>
-              </div>
-
-              {/* Indicador 4 */}
-              <div
-                className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
-                data-testid="indicador-atendimentos-mes"
-              >
-                <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  4. Atendimentos no Mês
-                </span>
-                <p className="mt-2 text-2xl font-black text-[var(--color-text-primary)]">
-                  {painelIndicadores.indicadores.atendimentosRealizadosMes.total}
-                </p>
-                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                  {painelIndicadores.indicadores.atendimentosRealizadosMes.detalhe}
-                </p>
-              </div>
-
-              {/* Indicador 5 */}
-              <div
-                className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
-                data-testid="indicador-cancelamentos-faltas"
-              >
-                <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  5. Cancelamentos e Faltas
-                </span>
-                <p className="mt-2 text-2xl font-black text-amber-600">
-                  {painelIndicadores.indicadores.cancelamentosEFaltas.cancelamentosNoPrazo} /{' '}
-                  {painelIndicadores.indicadores.cancelamentosEFaltas.cancelamentosTardios +
-                    painelIndicadores.indicadores.cancelamentosEFaltas.faltas}
-                </p>
-                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                  {painelIndicadores.indicadores.cancelamentosEFaltas.detalhe}
-                </p>
-              </div>
-
-              {/* Indicador 6 */}
-              <div
-                className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
-                data-testid="indicador-ocupacao-agenda"
-              >
-                <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  6. Ocupação da Agenda
-                </span>
-                <p className="mt-2 text-2xl font-black text-[var(--color-text-primary)]">
-                  {painelIndicadores.indicadores.ocupacaoAgenda.taxaOcupacaoPercentual}%
-                </p>
-                <p
-                  className={`mt-1 text-xs font-medium ${
-                    painelIndicadores.indicadores.ocupacaoAgenda.metaSuperada
-                      ? 'text-emerald-600'
-                      : 'text-amber-600'
-                  }`}
+                {/* Indicador 1 */}
+                <div
+                  className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
+                  data-testid="indicador-agendamentos-dia"
                 >
-                  {painelIndicadores.indicadores.ocupacaoAgenda.detalhe}
-                </p>
-              </div>
+                  <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    1. Agendamentos do Dia
+                  </span>
+                  <p className="mt-2 text-2xl font-black text-[var(--color-text-primary)]">
+                    {painelIndicadores.indicadores.agendamentosDoDia.total}
+                  </p>
+                  <p className="mt-1 text-xs text-emerald-600 font-medium">
+                    {painelIndicadores.indicadores.agendamentosDoDia.detalhe}
+                  </p>
+                </div>
 
-              {/* Indicador 7 */}
-              <div
-                className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
-                data-testid="indicador-valores-recebidos"
-              >
-                <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  7. Valores Recebidos e Previstos
-                </span>
-                <p className="mt-2 text-xl font-black text-[var(--color-text-primary)]">
-                  R${' '}
-                  {painelIndicadores.indicadores.valoresRecebidosEPrevistos.valorTotalRecebidoReais.toLocaleString(
-                    'pt-BR',
-                    { minimumFractionDigits: 0 },
-                  )}
-                </p>
-                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                  {painelIndicadores.indicadores.valoresRecebidosEPrevistos.detalhe}
-                </p>
-              </div>
+                {/* Indicador 2 */}
+                <div
+                  className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
+                  data-testid="indicador-clientes-cadastrados"
+                >
+                  <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    2. Clientes Cadastrados
+                  </span>
+                  <p className="mt-2 text-2xl font-black text-[var(--color-text-primary)]">
+                    {painelIndicadores.indicadores.clientesCadastrados.total}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                    {painelIndicadores.indicadores.clientesCadastrados.detalhe}
+                  </p>
+                </div>
 
-              {/* Indicador 8 */}
-              <div
-                className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
-                data-testid="indicador-servico-mais-agendado"
-              >
-                <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  8. Serviço Mais Agendado
-                </span>
-                <p className="mt-2 text-lg font-bold text-[var(--color-brand-deep)]">
-                  {painelIndicadores.indicadores.servicoMaisAgendado.nome}
-                </p>
-                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                  {painelIndicadores.indicadores.servicoMaisAgendado.totalAgendamentos === 0
-                    ? '0 agendamentos no período'
-                    : painelIndicadores.indicadores.servicoMaisAgendado.detalhe}
-                </p>
-              </div>
+                {/* Indicador 3 */}
+                <div
+                  className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
+                  data-testid="indicador-clientes-recorrentes"
+                >
+                  <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    3. Clientes Recorrentes
+                  </span>
+                  <p className="mt-2 text-2xl font-black text-[var(--color-brand-deep)]">
+                    {painelIndicadores.indicadores.clientesRecorrentes.total}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                    {painelIndicadores.indicadores.clientesRecorrentes.detalhe}
+                  </p>
+                </div>
+
+                {/* Indicador 4 */}
+                <div
+                  className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
+                  data-testid="indicador-atendimentos-mes"
+                >
+                  <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    4. Atendimentos no Mês
+                  </span>
+                  <p className="mt-2 text-2xl font-black text-[var(--color-text-primary)]">
+                    {painelIndicadores.indicadores.atendimentosRealizadosMes.total}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                    {painelIndicadores.indicadores.atendimentosRealizadosMes.detalhe}
+                  </p>
+                </div>
+
+                {/* Indicador 5 */}
+                <div
+                  className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
+                  data-testid="indicador-cancelamentos-faltas"
+                >
+                  <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    5. Cancelamentos e Faltas
+                  </span>
+                  <p className="mt-2 text-2xl font-black text-amber-600">
+                    {painelIndicadores.indicadores.cancelamentosEFaltas.cancelamentosNoPrazo} /{' '}
+                    {painelIndicadores.indicadores.cancelamentosEFaltas.cancelamentosTardios +
+                      painelIndicadores.indicadores.cancelamentosEFaltas.faltas}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                    {painelIndicadores.indicadores.cancelamentosEFaltas.detalhe}
+                  </p>
+                </div>
+
+                {/* Indicador 6 */}
+                <div
+                  className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
+                  data-testid="indicador-ocupacao-agenda"
+                >
+                  <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    6. Ocupação da Agenda
+                  </span>
+                  <p className="mt-2 text-2xl font-black text-[var(--color-text-primary)]">
+                    {painelIndicadores.indicadores.ocupacaoAgenda.taxaOcupacaoPercentual}%
+                  </p>
+                  <p
+                    className={`mt-1 text-xs font-medium ${
+                      painelIndicadores.indicadores.ocupacaoAgenda.metaSuperada
+                        ? 'text-emerald-600'
+                        : 'text-amber-600'
+                    }`}
+                  >
+                    {painelIndicadores.indicadores.ocupacaoAgenda.detalhe}
+                  </p>
+                </div>
+
+                {/* Indicador 7 */}
+                <div
+                  className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
+                  data-testid="indicador-valores-recebidos"
+                >
+                  <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    7. Valores Recebidos e Previstos
+                  </span>
+                  <p className="mt-2 text-xl font-black text-[var(--color-text-primary)]">
+                    R${' '}
+                    {painelIndicadores.indicadores.valoresRecebidosEPrevistos.valorTotalRecebidoReais.toLocaleString(
+                      'pt-BR',
+                      { minimumFractionDigits: 0 },
+                    )}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                    {painelIndicadores.indicadores.valoresRecebidosEPrevistos.detalhe}
+                  </p>
+                </div>
+
+                {/* Indicador 8 */}
+                <div
+                  className="rounded-2xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm"
+                  data-testid="indicador-servico-mais-agendado"
+                >
+                  <span className="text-xs font-medium uppercase tracking-wider text-[var(--color-text-secondary)]">
+                    8. Serviço Mais Agendado
+                  </span>
+                  <p className="mt-2 text-lg font-bold text-[var(--color-brand-deep)]">
+                    {painelIndicadores.indicadores.servicoMaisAgendado.nome}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                    {painelIndicadores.indicadores.servicoMaisAgendado.totalAgendamentos === 0
+                      ? '0 agendamentos no período'
+                      : painelIndicadores.indicadores.servicoMaisAgendado.detalhe}
+                  </p>
+                </div>
               </div>
             ) : (
               <p className="rounded-xl border border-[var(--color-border-default)] p-4 text-sm text-[var(--color-text-secondary)]">

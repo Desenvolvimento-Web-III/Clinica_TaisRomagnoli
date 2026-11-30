@@ -1,4 +1,4 @@
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import type { NotificacaoInterna, EventoNotificacaoAgendamento } from '@clinica/shared';
 
 export interface ListarNotificacoesOptions {
@@ -88,7 +88,10 @@ export class InMemoryNotificacoesRepository implements NotificacoesRepository {
  * /clientes/{destinatarioId}/notificacoes/{id}
  */
 export class FirestoreNotificacoesRepository implements NotificacoesRepository {
-  constructor(private firestore: Firestore) {}
+  constructor(
+    private firestore: Firestore,
+    private tx?: Transaction,
+  ) {}
 
   private getCollection(destinatarioId: string) {
     return this.firestore.collection('clientes').doc(destinatarioId).collection('notificacoes');
@@ -96,7 +99,9 @@ export class FirestoreNotificacoesRepository implements NotificacoesRepository {
 
   async salvar(notificacao: NotificacaoInterna): Promise<NotificacaoInterna> {
     const collection = this.getCollection(notificacao.destinatarioId);
-    await collection.doc(notificacao.id).set(notificacao);
+    const ref = collection.doc(notificacao.id);
+    if (this.tx) this.tx.set(ref, notificacao);
+    else await ref.set(notificacao);
     return notificacao;
   }
 

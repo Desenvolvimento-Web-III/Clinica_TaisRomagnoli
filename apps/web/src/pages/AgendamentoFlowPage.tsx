@@ -13,10 +13,7 @@ import { useOptionalAuth } from '@/features/auth/auth-context';
 import { getUserDisplayName } from '@/features/auth/user-display';
 import { BookingCalendar } from '@/features/agendamentos/components/BookingCalendar';
 import { PixQrCode } from '@/features/agendamentos/components/PixQrCode';
-import {
-  mapBackendAgendamentoToUi,
-  criarAgendamentoFirestore,
-} from '@/services/agendamentos-service';
+import { mapBackendAgendamentoToUi, criarAgendamentoApi } from '@/services/agendamentos-service';
 import { obterFichaAnamneseApi } from '@/services/anamnese-service';
 import { fichaAnamneseSchema } from '@/features/anamnese/schemas/anamnese-schema';
 import {
@@ -305,7 +302,7 @@ export function AgendamentoFlowPage() {
 
     setSubmittingAgendamento(true);
     try {
-      const resposta = await criarAgendamentoFirestore({
+      const resposta = await criarAgendamentoApi({
         servicoId: servicoAtual.id,
         servicoNome: servicoAtual.name,
         duracaoMinutos: servicoAtual.durationMinutes,
