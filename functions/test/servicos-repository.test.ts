@@ -99,6 +99,25 @@ describe('FirestoreServicosRepository', () => {
     expect(encontrado?.ativo).toBe(true);
   });
 
+  it('mapeia o campo legado nome_servico usado nos documentos de serviços', async () => {
+    mockDocGet.mockResolvedValueOnce({
+      exists: true,
+      id: 'reflexologia-podal',
+      data: () => ({
+        nome_servico: 'Reflexologia Podal',
+        duracaoMinutos: 30,
+        precoCentavos: 13000,
+        ativo: true,
+      }),
+    });
+
+    const encontrado = await repo.buscarPorId('reflexologia-podal');
+
+    expect(encontrado?.nome).toBe('Reflexologia Podal');
+    expect(encontrado?.duracaoMinutos).toBe(30);
+    expect(encontrado?.precoEmCentavos).toBe(13000);
+  });
+
   it('retorna null quando o documento não existe', async () => {
     mockDocGet.mockResolvedValueOnce({ exists: false });
 
