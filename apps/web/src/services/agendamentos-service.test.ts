@@ -152,7 +152,6 @@ describe('agendamentos-service', () => {
         valorTotalEmCentavos: 17000,
         dataHoraInicio: '2026-10-22T10:00:00.000Z',
         metodoPagamento: 'presencial',
-        isencaoSinalAdmin: true,
       },
       'cliente-789',
     );
@@ -165,12 +164,22 @@ describe('agendamentos-service', () => {
         body: expect.stringContaining('"clienteId":"cliente-789"'),
       }),
     );
+    const corpo = JSON.parse(vi.mocked(global.fetch).mock.calls[0]?.[1]?.body as string) as Record<
+      string,
+      unknown
+    >;
+    expect(corpo.metodoPagamento).toBe('presencial');
+    expect(corpo).not.toHaveProperty('isencaoSinalAdmin');
   });
 
-  it('solicitarAgendamentoBackend repassa mensagem de erro quando backend retorna falha', async () => {
+  it('solicitarAgendamentoBackend repassa a mensagem e os campos inválidos informados pelo backend', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,
-      json: async () => ({ error: 'Horário indisponível por conflito.' }),
+      status: 400,
+      json: async () => ({
+        error: 'Dados do agendamento inválidos.',
+        detalhes: [{ campo: 'valorTotalEmCentavos', mensagem: 'Valor total obrigatório.' }],
+      }),
     } as Response);
 
     const resultado = await solicitarAgendamentoBackend(
@@ -186,7 +195,9 @@ describe('agendamentos-service', () => {
     );
 
     expect(resultado.sucesso).toBe(false);
-    expect(resultado.erro).toBe('Horário indisponível por conflito.');
+    expect(resultado.erro).toBe(
+      'Dados do agendamento inválidos. valorTotalEmCentavos: Valor total obrigatório.',
+    );
   });
 
   it('cancelarAgendamentoBackend executa POST com cancelamento', async () => {

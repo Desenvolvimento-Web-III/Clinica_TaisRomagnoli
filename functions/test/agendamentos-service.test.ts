@@ -36,7 +36,10 @@ const CONFIGURACAO_HORARIOS_TESTE = {
     dia.dia === 4
       ? {
           ...dia,
-          turnos: [{ inicio: '08:00', fim: '13:00' }, { inicio: '14:00', fim: '18:00' }],
+          turnos: [
+            { inicio: '08:00', fim: '13:00' },
+            { inicio: '14:00', fim: '18:00' },
+          ],
           intervalosManutencao: [],
         }
       : dia,
@@ -118,15 +121,14 @@ describe('Agendamentos Service (Functions Backend)', () => {
       expect(agendamento.dataHoraFim).toBe('2026-10-22T11:00:00.000Z');
     });
 
-    it('permite que a administradora crie agendamento presencial isento de sinal e confirmado', async () => {
+    it('confirma agendamento presencial administrativo sem exigir sinal ou flag de isenção', async () => {
       const input = {
         servicoId: 'drenagem-linfatica',
         servicoNome: 'Drenagem Linfática',
         duracaoMinutos: 60,
         valorTotalEmCentavos: 18000,
         dataHoraInicio: '2026-10-22T14:00:00.000Z',
-        metodoPagamento: 'dinheiro' as const,
-        isencaoSinalAdmin: true,
+        metodoPagamento: 'presencial' as const,
       };
 
       const agendamento = await solicitarAgendamentoComConfigTeste(input, adminUser, repo);
@@ -264,9 +266,9 @@ describe('Agendamentos Service (Functions Backend)', () => {
         metodoPagamento: 'pix' as const,
       };
 
-      await expect(solicitarAgendamentoComConfigTeste(inputDomingo, clienteUser, repo)).rejects.toThrow(
-        /folga cadastrada/i,
-      );
+      await expect(
+        solicitarAgendamentoComConfigTeste(inputDomingo, clienteUser, repo),
+      ).rejects.toThrow(/folga cadastrada/i);
     });
 
     it('rejeita agendamento quando há conflito de horário incluindo o intervalo de 30min', async () => {
