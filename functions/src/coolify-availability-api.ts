@@ -18,6 +18,8 @@ import { registrarAuditoria } from './modules/auditoria/auditoria-service.js';
 import { FirestoreAgendamentosRepository } from './modules/agendamentos/agendamentos-repository.js';
 import {
   AgendamentoBusinessError,
+  solicitarNovoAgendamento,
+  alterarAgendamentoExistente,
   cancelarAgendamentoExistente as cancelarAgendamentoService,
   atualizarStatusAgendamento as atualizarStatusAgendamentoService,
 } from './modules/agendamentos/agendamentos-service.js';
@@ -28,11 +30,14 @@ import { FirestoreNotificacoesRepository } from './modules/notificacoes/notifica
 import { FirestoreProfissionaisRepository } from './modules/profissionais/profissionais-repository.js';
 import { FirestoreServicosRepository } from './modules/servicos/servicos-repository.js';
 import {
+  solicitarAgendamentoInputSchema,
+  alterarAgendamentoInputSchema,
   cancelarAgendamentoInputSchema,
   atualizarStatusAgendamentoInputSchema,
   salvarFichaAnamneseInputSchema,
 } from '@clinica/shared';
 import {
+  obterHorarios,
   consultarGradeHorariosDisponiveis,
   HorariosBusinessError,
 } from './modules/horarios/horarios-service.js';
@@ -226,6 +231,104 @@ export function createCoolifyApi(
     if (url.pathname === '/salvarFichaAnamnese' && request.method !== 'POST') {
       response.setHeader('Allow', 'POST, OPTIONS');
       sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
+      return;
+    }
+
+    if (url.pathname === '/solicitarAgendamento' || url.pathname === '/alterarAgendamento') {
+      if (request.method !== 'POST') {
+        response.setHeader('Allow', 'POST, OPTIONS');
+        sendJson(response, 405, { error: 'Use POST.' });
+        return;
+      }
+      try {
+        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        const body = await readJsonBody(request);
+        const criando = url.pathname === '/solicitarAgendamento';
+        const servicos = new FirestoreServicosRepository(firestore);
+        const bloqueios = new FirestoreBloqueiosRepository(firestore);
+        const fixos = new FirestoreHorariosFixosRepository(firestore);
+        const profissionais = new FirestoreProfissionaisRepository(firestore);
+        const fichas = new FirestoreAnamneseRepository(firestore);
+        const dados = await firestore.runTransaction(async (tx) => {
+          const reservas = new FirestoreAgendamentosRepository(firestore, tx);
+          const avisos = new FirestoreNotificacoesRepository(firestore, tx);
+          const criar = criando ? solicitarAgendamentoInputSchema.parse(body) : undefined;
+          const alterar = criando ? undefined : alterarAgendamentoInputSchema.parse(body);
+          const atual = alterar ? await reservas.buscarPorId(alterar.agendamentoId) : undefined;
+          if (alterar && !atual)
+            throw new AgendamentoBusinessError('Agendamento não encontrado.', 404);
+          const profissionalId =
+            criar?.profissionalId ?? alterar?.novoProfissionalId ?? atual?.profissionalId;
+          if (!profissionalId) throw new AgendamentoBusinessError('Profissional ausente.', 400);
+          // Serializa reservas do profissional mesmo quando a consulta de conflitos está vazia.
+          const controle = firestore.collection('controleAgenda').doc(profissionalId);
+          await tx.get(controle);
+          const horarios = await obterHorarios(firestore, profissionalId);
+          let reserva;
+          if (criar) {
+            const servico = await servicos.buscarPorId(criar.servicoId);
+            if (!servico) throw new AgendamentoBusinessError('Serviço não encontrado.', 404);
+            reserva = await solicitarNovoAgendamento(
+              {
+                ...criar,
+                servicoNome: servico.nome,
+                valorTotalEmCentavos: servico.precoEmCentavos,
+                dataHoraInicio: new Date(criar.dataHoraInicio).toISOString(),
+              },
+              user,
+              reservas,
+              avisos,
+              servicos,
+              bloqueios,
+              fixos,
+              horarios,
+              profissionais,
+              fichas,
+              new Date(),
+              new FirestoreClientesRepository(firestore),
+              'America/Sao_Paulo',
+            );
+          } else if (alterar) {
+            reserva = await alterarAgendamentoExistente(
+              {
+                ...alterar,
+                novaDataHoraInicio: new Date(alterar.novaDataHoraInicio).toISOString(),
+              },
+              user,
+              reservas,
+              avisos,
+              new Date(),
+              bloqueios,
+              fixos,
+              horarios,
+              profissionais,
+              servicos,
+              fichas,
+              'America/Sao_Paulo',
+            );
+          } else throw new AgendamentoBusinessError('Solicitação inválida.', 400);
+          tx.set(controle, { ultimaReserva: reserva.id });
+          return reserva;
+        });
+        sendJson(response, criando ? 201 : 200, { sucesso: true, dados });
+      } catch (error) {
+        if (
+          error instanceof AuthError ||
+          error instanceof AgendamentoBusinessError ||
+          error instanceof HorariosBusinessError ||
+          error instanceof RequestBodyError
+        ) {
+          sendJson(response, error.statusCode, { error: error.message });
+        } else if (
+          error instanceof SyntaxError ||
+          (error instanceof Error && error.name === 'ZodError')
+        ) {
+          sendJson(response, 400, { error: 'Dados do agendamento inválidos.' });
+        } else {
+          console.error('Erro ao reservar horário:', error);
+          sendJson(response, 500, { error: 'Erro ao reservar horário.' });
+        }
+      }
       return;
     }
 

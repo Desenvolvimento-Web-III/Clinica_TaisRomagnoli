@@ -94,7 +94,7 @@ export async function criarNotificacaoAlteracao(
     metadados: {
       novaDataHoraInicio: agendamento.dataHoraInicio,
       dataHoraAnterior: dataHoraAnteriorIso,
-      motivo: motivo || undefined,
+      ...(motivo ? { motivo } : {}),
     },
   };
 

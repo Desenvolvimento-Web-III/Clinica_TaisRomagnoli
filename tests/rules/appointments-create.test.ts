@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
   assertFails,
-  assertSucceeds,
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
@@ -63,12 +62,12 @@ describe('Security Rules: criação de agendamento direto no Firestore', () => {
     });
   });
 
-  it('permite ao cliente salvar um pedido pendente vinculado ao próprio perfil e serviço ativo', async () => {
+  it('recusa gravação direta pelo cliente de um pedido pendente vinculado ao próprio perfil e serviço ativo', async () => {
     const db = testEnvironment.authenticatedContext('cliente-1').firestore();
-    await assertSucceeds(db.doc('agendamentos/ag-novo').set(booking));
+    await assertFails(db.doc('agendamentos/ag-novo').set(booking));
   });
 
-  it('aceita perfil sem campo uid duplicado e catálogo legado com valores string e sem ativo explícito', async () => {
+  it('recusa gravação direta mesmo com perfil sem campo uid duplicado e catálogo legado com valores string e sem ativo explícito', async () => {
     await testEnvironment.withSecurityRulesDisabled(async (context) => {
       const firestore = context.firestore();
       await firestore.doc('clientes/cliente-1').set({
@@ -83,7 +82,7 @@ describe('Security Rules: criação de agendamento direto no Firestore', () => {
       });
     });
     const db = testEnvironment.authenticatedContext('cliente-1').firestore();
-    await assertSucceeds(db.doc('agendamentos/ag-novo').set(booking));
+    await assertFails(db.doc('agendamentos/ag-novo').set(booking));
   });
 
   it('recusa dados pessoais que não correspondam ao perfil salvo', async () => {
@@ -116,13 +115,13 @@ describe('Security Rules: criação de agendamento direto no Firestore', () => {
     await assertFails(db.doc('agendamentos/ag-novo').set(booking));
   });
 
-  it('permite a administradora criar pedido presencial para cliente cadastrado', async () => {
+  it('recusa que a administradora grave diretamente um pedido presencial para cliente cadastrado', async () => {
     await testEnvironment.withSecurityRulesDisabled(async (context) => {
       const firestore = context.firestore();
       await firestore.doc('admins/admin-1').set({ role: 'admin' });
     });
     const adminDb = testEnvironment.authenticatedContext('admin-1').firestore();
-    await assertSucceeds(
+    await assertFails(
       adminDb.doc('agendamentos/ag-novo').set({ ...booking, origem: 'presencial_admin' }),
     );
   });

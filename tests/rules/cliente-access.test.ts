@@ -129,7 +129,7 @@ describe('Isolamento de dados, agendamento e ficha do cliente', () => {
         .authenticatedContext('cliente-1', { role: 'cliente' })
         .firestore();
 
-      await assertSucceeds(
+      await assertFails(
         clientDb.doc('clientes/cliente-1/agendamentos/agenda-1').set({
           servicoNome: 'Massagem Relaxante',
           status: 'confirmado',

@@ -1,4 +1,4 @@
-import type { Firestore } from 'firebase-admin/firestore';
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import type { Agendamento } from '@clinica/shared';
 
 export interface AgendamentosRepository {
@@ -69,19 +69,25 @@ export class InMemoryAgendamentosRepository implements AgendamentosRepository {
  * Repositório Firestore preparado para persistência definitiva no banco NoSQL
  */
 export class FirestoreAgendamentosRepository implements AgendamentosRepository {
-  constructor(private firestore: Firestore) {}
+  constructor(
+    private firestore: Firestore,
+    private tx?: Transaction,
+  ) {}
 
   private get collection() {
     return this.firestore.collection('agendamentos');
   }
 
   async salvar(agendamento: Agendamento): Promise<Agendamento> {
-    await this.collection.doc(agendamento.id).set(agendamento);
+    const ref = this.collection.doc(agendamento.id);
+    if (this.tx) this.tx.create(ref, agendamento);
+    else await ref.set(agendamento);
     return agendamento;
   }
 
   async buscarPorId(id: string): Promise<Agendamento | null> {
-    const doc = await this.collection.doc(id).get();
+    const ref = this.collection.doc(id);
+    const doc = this.tx ? await this.tx.get(ref) : await ref.get();
     if (!doc.exists) return null;
     return doc.data() as Agendamento;
   }
@@ -102,11 +108,11 @@ export class FirestoreAgendamentosRepository implements AgendamentosRepository {
     const startOfDay = `${dataYmd}T00:00:00.000Z`;
     const endOfDay = `${dataYmd}T23:59:59.999Z`;
 
-    const snapshot = await this.collection
+    const query = this.collection
       .where('profissionalId', '==', profissionalId)
       .where('dataHoraInicio', '>=', startOfDay)
-      .where('dataHoraInicio', '<=', endOfDay)
-      .get();
+      .where('dataHoraInicio', '<=', endOfDay);
+    const snapshot = this.tx ? await this.tx.get(query) : await query.get();
 
     return snapshot.docs
       .map((doc) => doc.data() as Agendamento)
@@ -124,10 +130,13 @@ export class FirestoreAgendamentosRepository implements AgendamentosRepository {
   }
 
   async atualizar(agendamento: Agendamento): Promise<Agendamento> {
-    await this.collection.doc(agendamento.id).update({
-      ...agendamento,
-      updatedAt: new Date().toISOString(),
-    });
+    const ref = this.collection.doc(agendamento.id);
+    if (this.tx) this.tx.update(ref, { ...agendamento });
+    else
+      await ref.update({
+        ...agendamento,
+        updatedAt: new Date().toISOString(),
+      });
     return agendamento;
   }
 }

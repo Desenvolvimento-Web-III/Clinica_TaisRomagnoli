@@ -43,6 +43,15 @@ afterEach(async () => {
 });
 
 describe('Coolify API de disponibilidade', () => {
+  it.each(['/solicitarAgendamento', '/alterarAgendamento'])(
+    'exige login para POST %s',
+    async (path) => {
+      const base = await startServer();
+      const resposta = await fetch(base + path, { method: 'POST', body: '{}' });
+      expect(resposta.status).toBe(401);
+    },
+  );
+
   it('cancela para cliente autenticado aplicando o serviço de domínio e registra auditoria', async () => {
     const cancelled = { id: 'ag-1', status: 'cancelado' } as never;
     const cancelAppointment = vi

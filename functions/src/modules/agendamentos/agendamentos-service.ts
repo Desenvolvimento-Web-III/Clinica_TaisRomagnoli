@@ -46,6 +46,25 @@ export interface UserContext {
   isAdmin: boolean;
 }
 
+// As regras de turnos e folgas usam a hora de parede; o documento armazena o instante UTC.
+function horarioClinica(iso: string, fuso?: string): string {
+  if (!fuso) return iso;
+  const partes = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: fuso,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'longOffset',
+  }).formatToParts(new Date(iso));
+  const valor = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((p) => p.type === tipo)?.value;
+  const offset = valor('timeZoneName')?.replace('GMT', '') || 'Z';
+  return `${valor('year')}-${valor('month')}-${valor('day')}T${valor('hour')}:${valor('minute')}:${valor('second')}${offset}`;
+}
+
 export class AgendamentoBusinessError extends Error {
   constructor(
     message: string,
@@ -119,6 +138,7 @@ export async function solicitarNovoAgendamento(
   anamneseRepo?: AnamneseRepository,
   dataReferenciaParam?: Date,
   clientesRepo?: ClientesRepository,
+  fuso?: string,
 ): Promise<Agendamento> {
   const parsed = solicitarAgendamentoInputSchema.parse(input);
 
@@ -155,6 +175,7 @@ export async function solicitarNovoAgendamento(
   const clienteEmailAlvo = perfilCliente?.email || user.email;
   const clienteTelefoneAlvo = perfilCliente?.telefone || user.telefone;
 
+  let percentualSinal = 30;
   let profissionalNomeFinal = parsed.profissionalNome;
 
   // 0. Validação de Profissional Ativo e Habilitado (se repositório fornecido)
@@ -171,8 +192,9 @@ export async function solicitarNovoAgendamento(
     }
     profissionalNomeFinal = profissional.nome;
 
-    const inicioDate = new Date(parsed.dataHoraInicio);
-    const diaSemana = inicioDate.getDay();
+    const diaSemana = new Date(
+      horarioClinica(parsed.dataHoraInicio, fuso).slice(0, 10),
+    ).getUTCDay();
     if (
       profissional.diasFolga &&
       profissional.diasFolga.includes(diaSemana as 0 | 1 | 2 | 3 | 4 | 5 | 6)
@@ -190,6 +212,8 @@ export async function solicitarNovoAgendamento(
     if (!servico) {
       throw new AgendamentoBusinessError('Procedimento selecionado não encontrado.', 404);
     }
+    if (servico.precoEmCentavos > 0)
+      percentualSinal = (servico.sinalEmCentavos * 100) / servico.precoEmCentavos;
     if (!servico.ativo) {
       throw new AgendamentoBusinessError(
         'O procedimento selecionado está desativado e não aceita novos agendamentos.',
@@ -213,7 +237,7 @@ export async function solicitarNovoAgendamento(
   // 1. Validação de Folga e Encaixe nos Horários da Clínica
   if (configuracaoHorarios) {
     const validacaoEncaixe = validarEncaixeHorariosFuncionamento(
-      parsed.dataHoraInicio,
+      horarioClinica(parsed.dataHoraInicio, fuso),
       parsed.duracaoMinutos,
       configuracaoHorarios,
     );
@@ -225,7 +249,10 @@ export async function solicitarNovoAgendamento(
       );
     }
   } else {
-    throw new AgendamentoBusinessError('A configuração de horários da clínica não está disponível.', 409);
+    throw new AgendamentoBusinessError(
+      'A configuração de horários da clínica não está disponível.',
+      409,
+    );
   }
 
   // 2. Cálculo da data/hora de término garantindo a duração exata do serviço
@@ -238,8 +265,8 @@ export async function solicitarNovoAgendamento(
       ? await horariosFixosRepo.listarAtivos(parsed.profissionalId)
       : [];
     const checagemBloqueios = verificarConflitoBloqueioOuHorarioFixo({
-      dataHoraInicioIso: parsed.dataHoraInicio,
-      dataHoraFimIso: dataHoraFim,
+      dataHoraInicioIso: horarioClinica(parsed.dataHoraInicio, fuso),
+      dataHoraFimIso: horarioClinica(dataHoraFim, fuso),
       clienteIdSolicitante: clienteIdAlvo,
       bloqueios,
       horariosFixos,
@@ -288,7 +315,11 @@ export async function solicitarNovoAgendamento(
     await verificarBloqueioConfirmacaoPorAnamnese(clienteIdAlvo, anamneseRepo);
   }
 
-  const valores = calcularValoresAgendamento(parsed.valorTotalEmCentavos, 30, isencaoSinal);
+  const valores = calcularValoresAgendamento(
+    parsed.valorTotalEmCentavos,
+    percentualSinal,
+    isencaoSinal,
+  );
 
   // Reserva temporária de horário durante o pagamento do sinal
   const tempoReservaMinutos = parsed.tempoReservaMinutos ?? TEMPO_PADRAO_RESERVA_TEMPORARIA_MINUTOS;
@@ -315,11 +346,11 @@ export async function solicitarNovoAgendamento(
     profissionalId: parsed.profissionalId,
     profissionalNome: profissionalNomeFinal,
     status: statusInicial,
-    reservaExpiraEm,
+    ...(reservaExpiraEm ? { reservaExpiraEm } : {}),
     metodoPagamento: parsed.metodoPagamento,
     origem: user.isAdmin ? 'presencial_admin' : 'app_cliente',
     sinalIsento: valores.sinalIsento,
-    observacoes: parsed.observacoes,
+    ...(parsed.observacoes ? { observacoes: parsed.observacoes } : {}),
     createdAt: dataReferenciaAtual.toISOString(),
     updatedAt: dataReferenciaAtual.toISOString(),
   };
@@ -348,6 +379,8 @@ export async function alterarAgendamentoExistente(
   configuracaoHorarios?: HorariosFuncionamento,
   profissionaisRepo?: ProfissionaisRepository,
   servicosRepo?: ServicosRepository,
+  anamneseRepo?: AnamneseRepository,
+  fuso?: string,
 ): Promise<Agendamento> {
   const notificacoesRepo =
     notificacoesRepoOuDataRef instanceof Date ? undefined : notificacoesRepoOuDataRef;
@@ -390,6 +423,8 @@ export async function alterarAgendamentoExistente(
     throw new AgendamentoBusinessError('Acesso negado para alterar este agendamento.', 403);
   }
 
+  if (anamneseRepo) await exigirFichaAnamneseCompleta(agendamento.clienteId, anamneseRepo);
+
   if (agendamento.status === 'cancelado') {
     throw new AgendamentoBusinessError('Não é possível alterar um agendamento cancelado.', 400);
   }
@@ -414,7 +449,7 @@ export async function alterarAgendamentoExistente(
   // 1. Validação de Folga e Encaixe nos Horários da Clínica na nova data
   if (configuracaoHorarios) {
     const validacaoEncaixe = validarEncaixeHorariosFuncionamento(
-      parsed.novaDataHoraInicio,
+      horarioClinica(parsed.novaDataHoraInicio, fuso),
       agendamento.duracaoMinutos,
       configuracaoHorarios,
     );
@@ -426,7 +461,10 @@ export async function alterarAgendamentoExistente(
       );
     }
   } else {
-    throw new AgendamentoBusinessError('A configuração de horários da clínica não está disponível.', 409);
+    throw new AgendamentoBusinessError(
+      'A configuração de horários da clínica não está disponível.',
+      409,
+    );
   }
 
   // 2. Novo cálculo de término
@@ -452,8 +490,9 @@ export async function alterarAgendamentoExistente(
     }
     profissionalNome = profissional.nome;
 
-    const novaInicioDate = new Date(parsed.novaDataHoraInicio);
-    const diaSemana = novaInicioDate.getDay();
+    const diaSemana = new Date(
+      horarioClinica(parsed.novaDataHoraInicio, fuso).slice(0, 10),
+    ).getUTCDay();
     if (
       profissional.diasFolga &&
       profissional.diasFolga.includes(diaSemana as 0 | 1 | 2 | 3 | 4 | 5 | 6)
@@ -483,8 +522,8 @@ export async function alterarAgendamentoExistente(
       ? await horariosFixosRepo.listarAtivos(profissionalId)
       : [];
     const checagemBloqueios = verificarConflitoBloqueioOuHorarioFixo({
-      dataHoraInicioIso: parsed.novaDataHoraInicio,
-      dataHoraFimIso: novoDataHoraFim,
+      dataHoraInicioIso: horarioClinica(parsed.novaDataHoraInicio, fuso),
+      dataHoraFimIso: horarioClinica(novoDataHoraFim, fuso),
       clienteIdSolicitante: agendamento.clienteId,
       bloqueios,
       horariosFixos,
