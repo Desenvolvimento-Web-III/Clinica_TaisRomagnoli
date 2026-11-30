@@ -67,8 +67,26 @@ describe('AgendamentoFlowPage', () => {
     });
     vi.spyOn(serviceRepo, 'subscribeToServicesFromFirestore').mockImplementation((cb) => {
       cb([
-        { id: 'massagem-relaxante', name: 'Massagem Relaxante', description: 'Sessão de teste', durationMinutes: 60, priceInCents: 17000, imageSrc: '', imageAlt: 'Massagem Relaxante', active: true },
-        { id: 'reflexologia-podal', name: 'Reflexologia Podal', description: 'Sessão de teste', durationMinutes: 30, priceInCents: 10000, imageSrc: '', imageAlt: 'Reflexologia Podal', active: true },
+        {
+          id: 'massagem-relaxante',
+          name: 'Massagem Relaxante',
+          description: 'Sessão de teste',
+          durationMinutes: 60,
+          priceInCents: 17000,
+          imageSrc: '',
+          imageAlt: 'Massagem Relaxante',
+          active: true,
+        },
+        {
+          id: 'reflexologia-podal',
+          name: 'Reflexologia Podal',
+          description: 'Sessão de teste',
+          durationMinutes: 30,
+          priceInCents: 10000,
+          imageSrc: '',
+          imageAlt: 'Reflexologia Podal',
+          active: true,
+        },
       ]);
       return () => {};
     });
@@ -77,18 +95,28 @@ describe('AgendamentoFlowPage', () => {
       dias: CONFIGURACAO_HORARIOS_PADRAO.dias.map((dia) => ({
         ...dia,
         ativo: true,
-        turnos: [{ inicio: '09:00', fim: '12:00' }, { inicio: '14:00', fim: '18:00' }],
+        turnos: [
+          { inicio: '09:00', fim: '12:00' },
+          { inicio: '14:00', fim: '18:00' },
+        ],
       })),
     });
-    vi.spyOn(horariosService, 'consultarHorariosDisponiveis').mockImplementation(async ({ duracaoMinutos = 30 }) => {
-      const horarios: string[] = [];
-      for (const [inicio, fim] of [[9 * 60, 12 * 60], [14 * 60, 18 * 60]]) {
-        for (let minutos = inicio; minutos + duracaoMinutos <= fim; minutos += 30) {
-          horarios.push(`${String(Math.floor(minutos / 60)).padStart(2, '0')}:${String(minutos % 60).padStart(2, '0')}`);
+    vi.spyOn(horariosService, 'consultarHorariosDisponiveis').mockImplementation(
+      async ({ duracaoMinutos = 30 }) => {
+        const horarios: string[] = [];
+        for (const [inicio, fim] of [
+          [9 * 60, 12 * 60],
+          [14 * 60, 18 * 60],
+        ]) {
+          for (let minutos = inicio; minutos + duracaoMinutos <= fim; minutos += 30) {
+            horarios.push(
+              `${String(Math.floor(minutos / 60)).padStart(2, '0')}:${String(minutos % 60).padStart(2, '0')}`,
+            );
+          }
         }
-      }
-      return horarios;
-    });
+        return horarios;
+      },
+    );
   });
 
   afterEach(() => {
@@ -216,6 +244,8 @@ describe('AgendamentoFlowPage', () => {
     expect(spySolicitar).toHaveBeenCalledWith(
       expect.objectContaining({ servicoId: 'massagem-relaxante' }),
     );
+    const inputEnviado = spySolicitar.mock.calls[0]?.[0];
+    expect(inputEnviado?.dataHoraInicio).toBe(new Date('2026-10-23T09:00:00').toISOString());
 
     // Clica para ver agendamentos
     fireEvent.click(screen.getByTestId('ver-meus-agendamentos-btn'));
@@ -487,7 +517,16 @@ describe('AgendamentoFlowPage', () => {
     unmount();
 
     vi.spyOn(horariosService, 'consultarHorariosDisponiveis').mockResolvedValue([
-      '10:30', '11:00', '11:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30', '17:00',
+      '10:30',
+      '11:00',
+      '11:30',
+      '14:00',
+      '14:30',
+      '15:00',
+      '15:30',
+      '16:00',
+      '16:30',
+      '17:00',
     ]);
     await renderFlow('/agendar/massagem-relaxante');
     fireEvent.click(screen.getByTestId('dia-disponivel-2026-10-23'));
