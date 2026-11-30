@@ -11,10 +11,12 @@
 - Firestore e Storage terão autorização independente nas Security Rules.
 - A ficha de avaliação terá acesso restrito ao cliente proprietário e à administradora.
 - Service accounts, chaves privadas, tokens administrativos e segredos de pagamento são proibidos no frontend.
-- A API de disponibilidade no Coolify usa uma service account dedicada e somente de leitura. Sua chave
-  fica em variável secreta de runtime no Coolify e nunca é incluída no repositório nem nas variáveis
-  `VITE_*` do frontend. O Admin SDK ignora Firestore Security Rules; a conta e as rotas do serviço
-  devem permanecer limitadas ao cálculo público de horários.
+- A API no Coolify usa uma service account dedicada, configurada em variável secreta de runtime; a
+  chave nunca é incluída no repositório nem nas variáveis `VITE_*` do frontend. A credencial atual
+  precisa de `roles/datastore.user` para salvar anamneses e atualizar agendamentos; esse papel concede
+  leitura e escrita dos dados do Firestore no projeto inteiro. O Admin SDK ignora Firestore Security
+  Rules, por isso a API valida o token Firebase e exige autorização administrativa em toda rota de
+  escrita. Não reutilize essa credencial fora do serviço nem a exponha ao navegador.
 - O cadastro básico é legível pelo cliente proprietário e pela administradora; listagens são
   administrativas.
 - Histórico e pagamentos do perfil administrativo são legíveis somente pela administradora.

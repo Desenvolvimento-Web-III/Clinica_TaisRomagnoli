@@ -1,8 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { getAuth } from 'firebase-admin/auth';
 import { cert, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
-import { AuthError, extrairUsuarioAutenticado } from './middlewares/auth-middleware.js';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import {
+  AuthError,
+  exigirAdministrador,
+  extrairUsuarioAutenticado,
+  type AuthTokenVerifier,
+} from './middlewares/auth-middleware.js';
 import { FirestoreAnamneseRepository } from './modules/anamnese/anamnese-repository.js';
 import {
   AnamneseBusinessError,
@@ -11,12 +16,20 @@ import {
 import { FirestoreAuditoriaRepository } from './modules/auditoria/auditoria-repository.js';
 import { registrarAuditoria } from './modules/auditoria/auditoria-service.js';
 import { FirestoreAgendamentosRepository } from './modules/agendamentos/agendamentos-repository.js';
+import {
+  AgendamentoBusinessError,
+  atualizarStatusAgendamento as atualizarStatusAgendamentoService,
+} from './modules/agendamentos/agendamentos-service.js';
 import { FirestoreBloqueiosRepository } from './modules/agenda/bloqueios-repository.js';
 import { FirestoreHorariosFixosRepository } from './modules/agenda/horarios-fixos-repository.js';
+import { FirestoreClientesRepository } from './modules/clientes/clientes-repository.js';
 import { FirestoreNotificacoesRepository } from './modules/notificacoes/notificacoes-repository.js';
 import { FirestoreProfissionaisRepository } from './modules/profissionais/profissionais-repository.js';
 import { FirestoreServicosRepository } from './modules/servicos/servicos-repository.js';
-import { salvarFichaAnamneseInputSchema } from '@clinica/shared';
+import {
+  atualizarStatusAgendamentoInputSchema,
+  salvarFichaAnamneseInputSchema,
+} from '@clinica/shared';
 import {
   consultarGradeHorariosDisponiveis,
   HorariosBusinessError,
@@ -75,7 +88,6 @@ function createFirestore() {
   return getFirestore(app);
 }
 
-const firestore = createFirestore();
 const allowedOrigins = new Set(
   (process.env['CORS_ALLOWED_ORIGINS'] ?? 'https://clinica.kndevs.tech,http://localhost:5173')
     .split(',')
@@ -107,139 +119,234 @@ function applyCors(request: IncomingMessage, response: ServerResponse): boolean 
   return true;
 }
 
-const server = createServer(async (request, response) => {
-  if (!applyCors(request, response)) return;
+type AuditInput = Parameters<typeof registrarAuditoria>[0];
 
-  if (request.method === 'OPTIONS') {
-    response.statusCode = 204;
-    response.end();
-    return;
-  }
+interface CoolifyApiDependencies {
+  firestore: Firestore;
+  authVerifier: AuthTokenVerifier;
+  updateAppointmentStatus: typeof atualizarStatusAgendamentoService;
+  writeAudit: (input: AuditInput) => Promise<unknown>;
+}
 
-  const url = new URL(request.url ?? '/', 'http://localhost');
+export function createCoolifyApi(
+  overrides: Partial<CoolifyApiDependencies> = {},
+): ReturnType<typeof createServer> {
+  const firestore = overrides.firestore ?? createFirestore();
+  const authVerifier = overrides.authVerifier ?? getAuth();
+  const updateAppointmentStatus =
+    overrides.updateAppointmentStatus ?? atualizarStatusAgendamentoService;
+  const writeAudit =
+    overrides.writeAudit ??
+    ((input: AuditInput) => registrarAuditoria(input, new FirestoreAuditoriaRepository()));
 
-  if (url.pathname === '/health' && request.method === 'GET') {
-    sendJson(response, 200, { status: 'ok' });
-    return;
-  }
+  return createServer(async (request, response) => {
+    if (!applyCors(request, response)) return;
 
-  if (url.pathname === '/salvarFichaAnamnese' && request.method === 'POST') {
-    try {
-      const user = await extrairUsuarioAutenticado(request.headers.authorization, getAuth());
-      const payload = salvarFichaAnamneseInputSchema.safeParse(await readJsonBody(request));
-      if (!payload.success) {
-        sendJson(response, 400, { error: 'Dados da ficha de anamnese inválidos.' });
+    if (request.method === 'OPTIONS') {
+      response.statusCode = 204;
+      response.end();
+      return;
+    }
+
+    const url = new URL(request.url ?? '/', 'http://localhost');
+
+    if (url.pathname === '/health' && request.method === 'GET') {
+      sendJson(response, 200, { status: 'ok' });
+      return;
+    }
+
+    if (url.pathname === '/salvarFichaAnamnese' && request.method === 'POST') {
+      try {
+        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        const payload = salvarFichaAnamneseInputSchema.safeParse(await readJsonBody(request));
+        if (!payload.success) {
+          sendJson(response, 400, { error: 'Dados da ficha de anamnese inválidos.' });
+          return;
+        }
+
+        const ficha = await salvarFichaAnamneseService({
+          input: payload.data,
+          usuarioAutenticado: user,
+          repo: new FirestoreAnamneseRepository(firestore),
+          notifRepo: new FirestoreNotificacoesRepository(firestore),
+        });
+
+        try {
+          await registrarAuditoria(
+            {
+              usuarioId: user.uid,
+              usuarioEmail: user.email ?? null,
+              usuarioRole: user.isAdmin ? 'admin' : 'cliente',
+              acao: 'anamnese.ficha_salva',
+              recurso: 'anamneses',
+              recursoId: ficha.clienteId,
+              dadosAfetados: {
+                clienteId: ficha.clienteId,
+                exigeLiberacaoMedica: ficha.exigeLiberacaoMedica,
+                contraindicacoes: ficha.contraindicacoes,
+              },
+              ip: request.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() ?? null,
+              userAgent: request.headers['user-agent'] ?? null,
+            },
+            new FirestoreAuditoriaRepository(),
+          );
+        } catch (error) {
+          console.error('Erro ao gravar auditoria da ficha de anamnese:', error);
+        }
+
+        sendJson(response, 200, {
+          sucesso: true,
+          mensagem: 'Ficha de anamnese salva com sucesso.',
+          dados: ficha,
+        });
+        return;
+      } catch (error) {
+        if (error instanceof AuthError || error instanceof AnamneseBusinessError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        if (error instanceof SyntaxError) {
+          sendJson(response, 400, { error: 'O corpo da requisição não contém JSON válido.' });
+          return;
+        }
+        if (error instanceof RequestBodyError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        console.error('Erro ao salvar ficha de anamnese no serviço Coolify:', error);
+        sendJson(response, 500, { error: 'Erro interno ao salvar ficha de anamnese.' });
         return;
       }
+    }
 
-      const ficha = await salvarFichaAnamneseService({
-        input: payload.data,
-        usuarioAutenticado: user,
-        repo: new FirestoreAnamneseRepository(firestore),
-        notifRepo: new FirestoreNotificacoesRepository(firestore),
-      });
+    if (url.pathname === '/salvarFichaAnamnese' && request.method !== 'POST') {
+      response.setHeader('Allow', 'POST, OPTIONS');
+      sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
+      return;
+    }
 
+    if (url.pathname === '/atualizarStatusAgendamento' && request.method === 'POST') {
       try {
-        await registrarAuditoria(
-          {
+        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        exigirAdministrador(user);
+
+        const payload = atualizarStatusAgendamentoInputSchema.safeParse(
+          await readJsonBody(request),
+        );
+        if (!payload.success) {
+          sendJson(response, 400, { error: 'Dados da requisição inválidos.' });
+          return;
+        }
+
+        const agendamento = await updateAppointmentStatus(
+          payload.data,
+          user,
+          new FirestoreAgendamentosRepository(firestore),
+          new FirestoreNotificacoesRepository(firestore),
+          undefined,
+          new FirestoreAnamneseRepository(firestore),
+          new FirestoreClientesRepository(firestore),
+        );
+
+        try {
+          await writeAudit({
             usuarioId: user.uid,
             usuarioEmail: user.email ?? null,
-            usuarioRole: user.isAdmin ? 'admin' : 'cliente',
-            acao: 'anamnese.ficha_salva',
-            recurso: 'anamneses',
-            recursoId: ficha.clienteId,
+            usuarioRole: 'admin',
+            acao: 'agendamento.status_atualizado',
+            recurso: 'agendamentos',
+            recursoId: agendamento.id,
             dadosAfetados: {
-              clienteId: ficha.clienteId,
-              exigeLiberacaoMedica: ficha.exigeLiberacaoMedica,
-              contraindicacoes: ficha.contraindicacoes,
+              status: agendamento.status,
+              ...(payload.data.observacoes !== undefined
+                ? { observacoes: payload.data.observacoes }
+                : {}),
             },
             ip: request.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() ?? null,
             userAgent: request.headers['user-agent'] ?? null,
-          },
-          new FirestoreAuditoriaRepository(),
-        );
+          });
+        } catch (error) {
+          console.error('Erro ao gravar auditoria da atualização do agendamento:', error);
+        }
+
+        sendJson(response, 200, {
+          mensagem: `Status do agendamento atualizado para '${agendamento.status}' com sucesso.`,
+          dados: agendamento,
+        });
+        return;
       } catch (error) {
-        console.error('Erro ao gravar auditoria da ficha de anamnese:', error);
+        if (error instanceof AuthError || error instanceof AgendamentoBusinessError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        if (error instanceof SyntaxError) {
+          sendJson(response, 400, { error: 'O corpo da requisição não contém JSON válido.' });
+          return;
+        }
+        if (error instanceof RequestBodyError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        console.error('Erro ao atualizar status do agendamento no serviço Coolify:', error);
+        sendJson(response, 500, { error: 'Erro interno ao atualizar status do agendamento.' });
+        return;
       }
+    }
 
-      sendJson(response, 200, {
-        sucesso: true,
-        mensagem: 'Ficha de anamnese salva com sucesso.',
-        dados: ficha,
-      });
+    if (url.pathname === '/atualizarStatusAgendamento' && request.method !== 'POST') {
+      response.setHeader('Allow', 'POST, OPTIONS');
+      sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
       return;
+    }
+
+    if (url.pathname !== '/obterHorariosDisponiveis') {
+      sendJson(response, 404, { error: 'Rota não encontrada.' });
+      return;
+    }
+
+    if (request.method !== 'GET') {
+      response.setHeader('Allow', 'GET, OPTIONS');
+      sendJson(response, 405, { error: 'Método não permitido. Use GET.' });
+      return;
+    }
+
+    try {
+      const params = Object.fromEntries(url.searchParams.entries());
+      const agendamentosRepo = new FirestoreAgendamentosRepository(firestore);
+      const bloqueiosRepo = new FirestoreBloqueiosRepository(firestore);
+      const horariosFixosRepo = new FirestoreHorariosFixosRepository(firestore);
+      const servicosRepo = new FirestoreServicosRepository(firestore);
+      const profissionaisRepo = new FirestoreProfissionaisRepository(firestore);
+
+      const resultado = await consultarGradeHorariosDisponiveis(
+        params,
+        firestore,
+        agendamentosRepo,
+        bloqueiosRepo,
+        horariosFixosRepo,
+        servicosRepo,
+        undefined,
+        profissionaisRepo,
+        new Date(),
+      );
+
+      sendJson(response, 200, { sucesso: true, dados: resultado });
     } catch (error) {
-      if (error instanceof AuthError || error instanceof AnamneseBusinessError) {
+      if (error instanceof HorariosBusinessError) {
         sendJson(response, error.statusCode, { error: error.message });
         return;
       }
-      if (error instanceof SyntaxError) {
-        sendJson(response, 400, { error: 'O corpo da requisição não contém JSON válido.' });
+
+      if (error instanceof Error && error.name === 'ZodError') {
+        sendJson(response, 400, { error: 'Parâmetros de consulta de horários inválidos.' });
         return;
       }
-      if (error instanceof RequestBodyError) {
-        sendJson(response, error.statusCode, { error: error.message });
-        return;
-      }
-      console.error('Erro ao salvar ficha de anamnese no serviço Coolify:', error);
-      sendJson(response, 500, { error: 'Erro interno ao salvar ficha de anamnese.' });
-      return;
+
+      console.error('Erro ao consultar disponibilidade no serviço Coolify:', error);
+      sendJson(response, 500, { error: 'Erro interno ao consultar disponibilidade.' });
     }
-  }
-
-  if (url.pathname === '/salvarFichaAnamnese' && request.method !== 'POST') {
-    response.setHeader('Allow', 'POST, OPTIONS');
-    sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
-    return;
-  }
-
-  if (url.pathname !== '/obterHorariosDisponiveis') {
-    sendJson(response, 404, { error: 'Rota não encontrada.' });
-    return;
-  }
-
-  if (request.method !== 'GET') {
-    response.setHeader('Allow', 'GET, OPTIONS');
-    sendJson(response, 405, { error: 'Método não permitido. Use GET.' });
-    return;
-  }
-
-  try {
-    const params = Object.fromEntries(url.searchParams.entries());
-    const agendamentosRepo = new FirestoreAgendamentosRepository(firestore);
-    const bloqueiosRepo = new FirestoreBloqueiosRepository(firestore);
-    const horariosFixosRepo = new FirestoreHorariosFixosRepository(firestore);
-    const servicosRepo = new FirestoreServicosRepository(firestore);
-    const profissionaisRepo = new FirestoreProfissionaisRepository(firestore);
-
-    const resultado = await consultarGradeHorariosDisponiveis(
-      params,
-      firestore,
-      agendamentosRepo,
-      bloqueiosRepo,
-      horariosFixosRepo,
-      servicosRepo,
-      undefined,
-      profissionaisRepo,
-      new Date(),
-    );
-
-    sendJson(response, 200, { sucesso: true, dados: resultado });
-  } catch (error) {
-    if (error instanceof HorariosBusinessError) {
-      sendJson(response, error.statusCode, { error: error.message });
-      return;
-    }
-
-    if (error instanceof Error && error.name === 'ZodError') {
-      sendJson(response, 400, { error: 'Parâmetros de consulta de horários inválidos.' });
-      return;
-    }
-
-    console.error('Erro ao consultar disponibilidade no serviço Coolify:', error);
-    sendJson(response, 500, { error: 'Erro interno ao consultar disponibilidade.' });
-  }
-});
+  });
+}
 
 async function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
@@ -260,11 +367,14 @@ async function readJsonBody(request: IncomingMessage): Promise<Record<string, un
   return parsed as Record<string, unknown>;
 }
 
-const port = Number(process.env['PORT'] ?? 8080);
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error('PORT deve ser um número entre 1 e 65535.');
-}
+if (process.env['NODE_ENV'] !== 'test') {
+  const port = Number(process.env['PORT'] ?? 8080);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('PORT deve ser um número entre 1 e 65535.');
+  }
 
-server.listen(port, '0.0.0.0', () => {
-  console.info(`API de disponibilidade iniciada na porta ${port}.`);
-});
+  const server = createCoolifyApi();
+  server.listen(port, '0.0.0.0', () => {
+    console.info(`API do Coolify iniciada na porta ${port}.`);
+  });
+}

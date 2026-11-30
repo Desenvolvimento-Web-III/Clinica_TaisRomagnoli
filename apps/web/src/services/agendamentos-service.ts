@@ -155,7 +155,14 @@ export async function atualizarStatusAgendamentoBackend(
   }
 
   try {
-    const url = `${getFunctionsBaseUrl()}/atualizarStatusAgendamento`;
+    const apiBaseUrl =
+      environment.availabilityApiBaseUrl ??
+      (environment.useFirebaseEmulators ? getFunctionsBaseUrl() : null);
+    if (!apiBaseUrl) {
+      return { sucesso: false, erro: 'A API do Coolify não está configurada.' };
+    }
+
+    const url = `${apiBaseUrl}/atualizarStatusAgendamento`;
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -440,13 +447,20 @@ export async function carregarAgendamentos(
   userId?: string | null,
 ): Promise<{ agendamentos: UiAgendamento[]; sincronizadoComBackend: boolean; erro?: string }> {
   if (!userId || auth?.currentUser?.uid !== userId) {
-    return { agendamentos: [], sincronizadoComBackend: false, erro: 'Entre na sua conta para consultar os agendamentos.' };
+    return {
+      agendamentos: [],
+      sincronizadoComBackend: false,
+      erro: 'Entre na sua conta para consultar os agendamentos.',
+    };
   }
   const resultado = await listarAgendamentosBackend();
   if (!resultado.sucesso) {
     return { agendamentos: [], sincronizadoComBackend: false, erro: resultado.erro };
   }
-  return { agendamentos: resultado.dados.map(mapBackendAgendamentoToUi), sincronizadoComBackend: true };
+  return {
+    agendamentos: resultado.dados.map(mapBackendAgendamentoToUi),
+    sincronizadoComBackend: true,
+  };
 }
 
 /**
@@ -464,7 +478,10 @@ export async function criarAgendamento(
   }
   const resposta = await solicitarAgendamentoBackend(input, token);
   if (!resposta.sucesso || !resposta.dados) {
-    return { sucesso: false, erro: resposta.erro || 'O backend não confirmou a gravação do agendamento.' };
+    return {
+      sucesso: false,
+      erro: resposta.erro || 'O backend não confirmou a gravação do agendamento.',
+    };
   }
   return { sucesso: true, agendamento: mapBackendAgendamentoToUi(resposta.dados) };
 }

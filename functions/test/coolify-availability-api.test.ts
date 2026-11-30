@@ -1,0 +1,126 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AddressInfo } from 'node:net';
+import type { Firestore } from 'firebase-admin/firestore';
+import type { DecodedIdToken } from 'firebase-admin/auth';
+import type { AuthTokenVerifier } from '../src/middlewares/auth-middleware.js';
+import { atualizarStatusAgendamento } from '../src/modules/agendamentos/agendamentos-service.js';
+import { createCoolifyApi } from '../src/coolify-availability-api.js';
+
+const ALLOWED_ORIGIN = 'https://clinica.kndevs.tech';
+const fakeFirestore = {} as Firestore;
+let server: ReturnType<typeof createCoolifyApi> | undefined;
+
+function verifierFor(claims: Partial<DecodedIdToken>): AuthTokenVerifier {
+  return {
+    verifyIdToken: vi.fn().mockResolvedValue({
+      uid: 'user-1',
+      ...claims,
+    } as DecodedIdToken),
+  } as unknown as AuthTokenVerifier;
+}
+
+async function startServer(overrides: Parameters<typeof createCoolifyApi>[0] = {}) {
+  server = createCoolifyApi({
+    firestore: fakeFirestore,
+    authVerifier: verifierFor({ role: 'admin', admin: true }),
+    ...overrides,
+  });
+  await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as AddressInfo;
+  return `http://127.0.0.1:${address.port}`;
+}
+
+afterEach(async () => {
+  if (server?.listening) {
+    await new Promise<void>((resolve, reject) =>
+      server?.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+  server = undefined;
+});
+
+describe('Coolify API de disponibilidade', () => {
+  it('responde ao preflight CORS para a origem da clínica e o método POST', async () => {
+    const baseUrl = await startServer();
+
+    const response = await fetch(`${baseUrl}/atualizarStatusAgendamento`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'authorization,content-type',
+      },
+    });
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
+    expect(response.headers.get('access-control-allow-methods')).toContain('POST');
+    expect(response.headers.get('access-control-allow-headers')).toContain('Authorization');
+  });
+
+  it('nega clientes e não chama o serviço de atualização', async () => {
+    const updateAppointmentStatus = vi.fn<typeof atualizarStatusAgendamento>();
+    const baseUrl = await startServer({
+      authVerifier: verifierFor({ role: 'client', admin: false }),
+      updateAppointmentStatus,
+    });
+
+    const response = await fetch(`${baseUrl}/atualizarStatusAgendamento`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: 'Bearer cliente-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ agendamentoId: 'ag-1', novoStatus: 'confirmado' }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(updateAppointmentStatus).not.toHaveBeenCalled();
+  });
+
+  it('atualiza o status para administradora autenticada e registra auditoria', async () => {
+    const agendamentoAtualizado = {
+      id: 'ag-1',
+      status: 'confirmado',
+    } as unknown as Awaited<ReturnType<typeof atualizarStatusAgendamento>>;
+    const updateAppointmentStatus = vi
+      .fn<typeof atualizarStatusAgendamento>()
+      .mockResolvedValue(agendamentoAtualizado);
+    const writeAudit = vi.fn().mockResolvedValue(undefined);
+    const baseUrl = await startServer({
+      authVerifier: verifierFor({ role: 'admin', admin: true }),
+      updateAppointmentStatus,
+      writeAudit,
+    });
+
+    const response = await fetch(`${baseUrl}/atualizarStatusAgendamento`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: 'Bearer admin-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        agendamentoId: 'ag-1',
+        novoStatus: 'confirmado',
+        observacoes: 'Confirmado pela administradora',
+      }),
+    });
+    const body = (await response.json()) as { dados: { status: string } };
+
+    expect(response.status).toBe(200);
+    expect(body.dados.status).toBe('confirmado');
+    expect(updateAppointmentStatus).toHaveBeenCalledOnce();
+    expect(writeAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        acao: 'agendamento.status_atualizado',
+        recursoId: 'ag-1',
+        dadosAfetados: {
+          status: 'confirmado',
+          observacoes: 'Confirmado pela administradora',
+        },
+      }),
+    );
+  });
+});

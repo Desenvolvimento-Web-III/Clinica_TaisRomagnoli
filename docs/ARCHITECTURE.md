@@ -8,9 +8,11 @@ Coolify para que o cálculo não dependa da implantação de Cloud Functions. A 
 projeto fictício `demo-clinica-local` e o Emulator Suite.
 
 O código do frontend será organizado por `features` conforme o produto crescer. Elementos realmente
-genéricos ficam em `components/ui`, enquanto acesso ao Firebase fica em `lib/firebase`. O backend em
-Functions permanece disponível para operações privilegiadas. Contratos puros comuns ao frontend e
-backend ficam em `@clinica/shared`; componentes React, Firebase e infraestrutura não.
+genéricos ficam em `components/ui`, enquanto acesso ao Firebase fica em `lib/firebase`. Cloud
+Functions permanecem para operações ainda não migradas. A API HTTP no Coolify atende a consulta de
+disponibilidade, o salvamento da anamnese e a atualização administrativa do status do agendamento.
+Contratos puros comuns ao frontend e backend ficam em `@clinica/shared`; componentes React, Firebase
+e infraestrutura não.
 
 Solicitações iniciais de agendamento podem ser gravadas pelo SDK web diretamente em
 `/agendamentos`, com validação nas Security Rules contra o perfil do cliente e o serviço ativo. Esse
@@ -19,7 +21,9 @@ validações clínicas dependem de backend confiável e não são garantidas pel
 Preço e duração são snapshots da leitura normalizada do catálogo no cliente; por isso, uma solicitação
 pendente deve ser revisada pela administradora antes de qualquer confirmação.
 O endpoint de disponibilidade no Coolify consulta no servidor os agendamentos, bloqueios e horários
-fixos; ao navegador retorna somente os slots livres, sem dados pessoais de outros clientes.
+fixos; ao navegador retorna somente os slots livres, sem dados pessoais de outros clientes. A mesma
+API valida o token Firebase e o papel administrativo antes de mudar o status de um agendamento,
+reutilizando a máquina de estados, as verificações clínicas, as notificações e a auditoria do backend.
 
 As telas administrativas de bloqueios de agenda e horários fixos leem e gravam diretamente em
 `/bloqueios_agenda` e `/horarios_fixos` pelo SDK web. Essas coleções são autorizadas nas Security
