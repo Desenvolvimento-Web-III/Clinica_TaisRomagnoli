@@ -319,11 +319,24 @@ export function createCoolifyApi(
           error instanceof RequestBodyError
         ) {
           sendJson(response, error.statusCode, { error: error.message });
-        } else if (
-          error instanceof SyntaxError ||
-          (error instanceof Error && error.name === 'ZodError')
-        ) {
-          sendJson(response, 400, { error: 'Dados do agendamento inválidos.' });
+        } else if (error instanceof SyntaxError) {
+          sendJson(response, 400, { error: 'O corpo da requisição não contém JSON válido.' });
+        } else if (error instanceof Error && error.name === 'ZodError') {
+          const issues = (
+            error as Error & {
+              issues?: Array<{ path?: Array<string | number>; message?: string }>;
+            }
+          ).issues;
+          const detalhes = Array.isArray(issues)
+            ? issues.map((issue) => ({
+                campo: issue.path?.join('.') || 'payload',
+                mensagem: issue.message || 'Valor inválido.',
+              }))
+            : [];
+          sendJson(response, 400, {
+            error: 'Dados do agendamento inválidos.',
+            ...(detalhes.length ? { detalhes } : {}),
+          });
         } else {
           console.error('Erro ao reservar horário:', error);
           sendJson(response, 500, { error: 'Erro ao reservar horário.' });
