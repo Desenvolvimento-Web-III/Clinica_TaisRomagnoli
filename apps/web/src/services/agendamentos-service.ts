@@ -111,9 +111,28 @@ export async function solicitarAgendamentoBackend(
     const body = await response.json();
 
     if (!response.ok) {
+      const detalhes = Array.isArray(body.detalhes)
+        ? body.detalhes.filter(
+            (item: unknown): item is { campo: string; mensagem: string } =>
+              typeof item === 'object' &&
+              item !== null &&
+              'campo' in item &&
+              typeof item.campo === 'string' &&
+              'mensagem' in item &&
+              typeof item.mensagem === 'string',
+          )
+        : [];
+      const mensagemDetalhes = detalhes
+        .map((item: { campo: string; mensagem: string }) => `${item.campo}: ${item.mensagem}`)
+        .join('; ');
       return {
         sucesso: false,
-        erro: body.error || 'Não foi possível processar o agendamento no servidor.',
+        erro: [
+          body.error || 'Não foi possível processar o agendamento no servidor.',
+          mensagemDetalhes,
+        ]
+          .filter(Boolean)
+          .join(' '),
         statusCode: response.status,
       };
     }

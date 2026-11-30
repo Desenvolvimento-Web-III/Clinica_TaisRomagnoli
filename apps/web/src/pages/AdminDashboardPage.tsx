@@ -146,7 +146,6 @@ export function AdminDashboardPage() {
   const [presencialClienteId, setPresencialClienteId] = useState('');
   const [presencialServicoId, setPresencialServicoId] = useState('');
   const [presencialDataHora, setPresencialDataHora] = useState(obterDataHoraPresencialInicial);
-  const [presencialIsencaoSinal, setPresencialIsencaoSinal] = useState(true);
   const [presencialAvaliacaoBloqueio, setPresencialAvaliacaoBloqueio] =
     useState<ResultadoAvaliacaoContraindicacao | null>(null);
   const [presencialErro, setPresencialErro] = useState<string | null>(null);
@@ -369,7 +368,6 @@ export function AdminDashboardPage() {
     setPresencialClienteId('');
     setPresencialServicoId(servicos[0]?.id ?? 'srv-1');
     setPresencialDataHora(obterDataHoraPresencialInicial());
-    setPresencialIsencaoSinal(true);
     setModalPresencialAberto(true);
   };
 
@@ -381,7 +379,6 @@ export function AdminDashboardPage() {
     setPresencialClienteId(agendamento.clienteId);
     setPresencialServicoId(agendamento.servicoId);
     setPresencialDataHora(formatarDataHoraLocalInput(agendamento.dataHoraInicio));
-    setPresencialIsencaoSinal(agendamento.sinalIsento);
     setModalPresencialAberto(true);
   };
 
@@ -450,11 +447,7 @@ export function AdminDashboardPage() {
     e.preventDefault();
     setPresencialErro(null);
 
-    if (
-      !agendamentoParaEdicao &&
-      presencialIsencaoSinal &&
-      presencialAvaliacaoBloqueio?.bloqueado
-    ) {
+    if (!agendamentoParaEdicao && presencialAvaliacaoBloqueio?.bloqueado) {
       setPresencialErro(
         presencialAvaliacaoBloqueio.motivoBloqueio || MENSAGEM_BLOQUEIO_CONTRAINDICACAO,
       );
@@ -518,7 +511,6 @@ export function AdminDashboardPage() {
           metodoPagamento: 'presencial',
           profissionalId: 'prof-tais-romagnoli',
           profissionalNome: 'Tais Romagnoli',
-          isencaoSinalAdmin: presencialIsencaoSinal,
         },
         clienteSelecionado.id,
       );
@@ -1362,20 +1354,12 @@ export function AdminDashboardPage() {
                   />
                 </div>
 
-                <label
-                  htmlFor="presencial-isencao-sinal"
-                  className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--color-border-default)] bg-[var(--color-canvas-neutral)] px-3.5 py-2 text-xs font-medium text-[var(--color-text-primary)]"
-                >
-                  <input
-                    id="presencial-isencao-sinal"
-                    type="checkbox"
-                    checked={presencialIsencaoSinal}
-                    disabled={Boolean(agendamentoParaEdicao)}
-                    onChange={(e) => setPresencialIsencaoSinal(e.target.checked)}
-                    className="h-4 w-4 rounded border-[var(--color-border-default)] text-[var(--color-brand-deep)]"
-                  />
-                  <span>Isentar sinal de 30% (confirmar atendimento presencial)</span>
-                </label>
+                {!agendamentoParaEdicao && (
+                  <p className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-canvas-neutral)] px-3.5 py-3 text-xs font-medium text-[var(--color-text-secondary)]">
+                    Atendimento presencial confirmado sem sinal. O valor total será recebido no dia
+                    da sessão.
+                  </p>
+                )}
 
                 {agendamentoParaEdicao && (
                   <div>

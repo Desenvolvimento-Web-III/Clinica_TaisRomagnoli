@@ -634,6 +634,58 @@ describe('AdminDashboardPage', () => {
     spySolicitar.mockRestore();
   });
 
+  it('cria atendimento presencial confirmado sem sinal e sem opção de cobrança antecipada', async () => {
+    const appointment = {
+      ...agendamentosDoDiaDeTeste()[0]!,
+      id: 'ag-presencial-novo',
+      status: 'confirmado' as const,
+      metodoPagamento: 'presencial' as const,
+      origem: 'presencial_admin' as const,
+      sinalIsento: true,
+      valorSinalEmCentavos: 0,
+      saldoRestanteEmCentavos: 15000,
+    };
+    const spyCriar = vi
+      .spyOn(agendamentosService, 'criarAgendamentoApi')
+      .mockResolvedValue({ sucesso: true, dados: appointment });
+    vi.spyOn(anamneseService, 'obterFichaAnamneseApi').mockResolvedValue({
+      sucesso: true,
+      dados: {
+        ...INITIAL_ANAMNESE_DATA,
+        consentimentoConfirmado: true,
+        clienteId: 'demo-client-1',
+        submittedAt: '2026-11-01T10:00:00.000Z',
+        updatedAt: '2026-11-01T10:00:00.000Z',
+        pontosAtencao: [],
+        contraindicacoes: [],
+        exigeLiberacaoMedica: false,
+        liberacaoMedicaAprovada: false,
+      },
+    });
+
+    renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: /novo agendamento presencial/i }));
+    await screen.findByRole('option', { name: 'Mariana Silva' });
+    fireEvent.change(screen.getByLabelText(/cliente cadastrado/i), {
+      target: { value: 'demo-client-1' },
+    });
+
+    expect(
+      screen.getByText(/atendimento presencial confirmado sem sinal.*valor total será recebido/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/isentar sinal/i)).not.toBeInTheDocument();
+
+    const form = screen.getByRole('dialog').querySelector('form')!;
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(spyCriar).toHaveBeenCalledOnce());
+    expect(spyCriar).toHaveBeenCalledWith(
+      expect.objectContaining({ metodoPagamento: 'presencial' }),
+      'demo-client-1',
+    );
+    expect(spyCriar.mock.calls[0]?.[0]).not.toHaveProperty('isencaoSinalAdmin');
+  });
+
   it('impede criação de agendamento presencial com data ou horário no passado', async () => {
     const spySolicitar = vi.spyOn(agendamentosService, 'criarAgendamentoApi');
 

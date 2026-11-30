@@ -307,7 +307,8 @@ export async function solicitarNovoAgendamento(
   }
 
   // 5. Regra de Negócio de Isenção de Sinal (apenas administradora em agendamento presencial)
-  const isencaoSinal = user.isAdmin && parsed.isencaoSinalAdmin === true;
+  const isencaoSinal =
+    user.isAdmin && (parsed.isencaoSinalAdmin === true || parsed.metodoPagamento === 'presencial');
   const statusInicial = isencaoSinal ? 'confirmado' : 'pendente';
 
   // 6. Bloqueio por contraindicação clínica sem liberação médica quando o agendamento já nasce confirmado
