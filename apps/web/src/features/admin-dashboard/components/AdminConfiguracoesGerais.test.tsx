@@ -7,9 +7,7 @@ import { clinicSettingsFixture } from '@/test/fixtures';
 describe('AdminConfiguracoesGerais', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(settingsService, 'buscarConfiguracoesGerais').mockResolvedValue(
-      clinicSettingsFixture,
-    );
+    vi.spyOn(settingsService, 'buscarConfiguracoesGerais').mockResolvedValue(clinicSettingsFixture);
     vi.spyOn(settingsService, 'salvarConfiguracoesGerais').mockImplementation(
       async (settings) => settings,
     );
@@ -36,6 +34,14 @@ describe('AdminConfiguracoesGerais', () => {
     expect(screen.getByLabelText(/Endereço Físico/i)).toHaveValue(
       clinicSettingsFixture.contatos?.endereco,
     );
+
+    expect(screen.getByLabelText(/Telefone Comercial/i)).toHaveAttribute('minLength', '8');
+    expect(screen.getByLabelText(/Telefone Comercial/i)).toHaveAttribute('maxLength', '20');
+    expect(screen.getByLabelText(/WhatsApp Comercial/i)).toHaveAttribute('minLength', '8');
+    expect(screen.getByLabelText(/WhatsApp Comercial/i)).toHaveAttribute('maxLength', '20');
+    expect(screen.getByLabelText(/E-mail de Contato/i)).toHaveAttribute('maxLength', '254');
+    expect(screen.getByLabelText(/Endereço Físico/i)).toHaveAttribute('minLength', '5');
+    expect(screen.getByLabelText(/Endereço Físico/i)).toHaveAttribute('maxLength', '200');
 
     // Políticas
     expect(screen.getByLabelText(/Política de Cancelamento Oficial/i)).toHaveValue(
@@ -91,5 +97,4 @@ describe('AdminConfiguracoesGerais', () => {
       ).toBeInTheDocument();
     });
   });
-
 });

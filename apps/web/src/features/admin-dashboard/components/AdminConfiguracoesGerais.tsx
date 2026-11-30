@@ -24,7 +24,10 @@ export function AdminConfiguracoesGerais() {
         }
       } catch (err) {
         console.error('Erro ao carregar configurações gerais:', err);
-        if (montado) setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar as configurações.');
+        if (montado)
+          setLoadError(
+            err instanceof Error ? err.message : 'Não foi possível carregar as configurações.',
+          );
       } finally {
         if (montado) setLoading(false);
       }
@@ -90,7 +93,14 @@ export function AdminConfiguracoesGerais() {
   }
 
   if (!settings) {
-    return <p role="alert" className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-bg)] p-4 text-sm text-[var(--color-error-text)]">{loadError || 'As configurações da clínica não foram encontradas no Firebase.'}</p>;
+    return (
+      <p
+        role="alert"
+        className="rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-bg)] p-4 text-sm text-[var(--color-error-text)]"
+      >
+        {loadError || 'As configurações da clínica não foram encontradas no Firebase.'}
+      </p>
+    );
   }
 
   return (
@@ -187,6 +197,8 @@ export function AdminConfiguracoesGerais() {
             <input
               id="input-telefone"
               type="text"
+              minLength={8}
+              maxLength={20}
               value={settings.contatos?.telefone || ''}
               onChange={(e) =>
                 setSettings({
@@ -215,6 +227,8 @@ export function AdminConfiguracoesGerais() {
             <input
               id="input-whatsapp"
               type="text"
+              minLength={8}
+              maxLength={20}
               value={settings.contatos?.whatsapp || ''}
               onChange={(e) =>
                 setSettings({
@@ -243,6 +257,7 @@ export function AdminConfiguracoesGerais() {
             <input
               id="input-email"
               type="email"
+              maxLength={254}
               value={settings.contatos?.email || ''}
               onChange={(e) =>
                 setSettings({
@@ -271,6 +286,8 @@ export function AdminConfiguracoesGerais() {
             <input
               id="input-endereco"
               type="text"
+              minLength={5}
+              maxLength={200}
               value={settings.contatos?.endereco || ''}
               onChange={(e) =>
                 setSettings({

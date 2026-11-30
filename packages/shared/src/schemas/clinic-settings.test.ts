@@ -42,6 +42,25 @@ describe('Clinic Settings Schemas (@clinica/shared)', () => {
       };
       expect(() => clinicContactsSchema.parse(contatos)).toThrow();
     });
+
+    it('rejeita contatos que excedem os limites de caracteres', () => {
+      expect(() =>
+        clinicContactsSchema.parse({
+          telefone: '1'.repeat(21),
+          whatsapp: '(11) 98765-4321',
+          email: 'contato@clinica.com',
+          endereco: 'Rua das Flores, 100',
+        }),
+      ).toThrow('Telefone muito longo');
+      expect(() =>
+        clinicContactsSchema.parse({
+          telefone: '(11) 98765-4321',
+          whatsapp: '(11) 98765-4321',
+          email: 'contato@clinica.com',
+          endereco: 'R'.repeat(201),
+        }),
+      ).toThrow('Endereço da clínica muito longo');
+    });
   });
 
   describe('clinicPoliciesSchema', () => {
