@@ -731,6 +731,7 @@ describe('Security Rules: Permissões de Administradora e Propriedade de Dados d
       await assertSucceeds(ref.set(lembrete));
       await assertSucceeds(ref.get());
       await assertSucceeds(ref.update({ status: 'pendente', enviadoEm: null }));
+      await assertSucceeds(adminDb.collection('fila_lembretes').get());
     });
 
     it('nega leitura e gravação por clientes e usuários anônimos', async () => {
@@ -740,6 +741,7 @@ describe('Security Rules: Permissões de Administradora e Propriedade de Dados d
       const unauthDb = testEnvironment.unauthenticatedContext().firestore();
       await assertFails(clientDb.doc('fila_lembretes/ag-joao-1').set(lembrete));
       await assertFails(clientDb.doc('fila_lembretes/ag-joao-1').get());
+      await assertFails(clientDb.collection('fila_lembretes').get());
       await assertFails(unauthDb.doc('fila_lembretes/ag-joao-1').set(lembrete));
     });
 

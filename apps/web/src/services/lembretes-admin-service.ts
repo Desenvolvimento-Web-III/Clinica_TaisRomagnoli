@@ -1,8 +1,4 @@
-import {
-  clinicSettingsSchema,
-  type Agendamento,
-  type ClinicSettings,
-} from '@clinica/shared';
+import { clinicSettingsSchema, type Agendamento, type ClinicSettings } from '@clinica/shared';
 import {
   collection,
   doc,
@@ -55,7 +51,9 @@ function exigirAcessoAutenticado(): void {
 function converterErroFirestore(error: unknown): Error {
   if (error && typeof error === 'object' && 'code' in error) {
     if (error.code === 'permission-denied') {
-      return new Error('O Firestore negou o acesso à fila de lembretes para esta conta.');
+      return new Error(
+        'O Firestore negou uma leitura necessária para montar a fila. Confirme se as regras atuais estão publicadas e se esta conta possui a permissão de administradora.',
+      );
     }
     if (error.code === 'failed-precondition') {
       return new Error('O Firestore exige um índice para montar a fila de lembretes.');
@@ -207,6 +205,10 @@ export async function gerarFilaLembretesAdmin(agora = new Date()): Promise<Lembr
   if (!db) return [];
 
   try {
+    // Claims podem ter sido atualizadas depois do login. Renova o token antes
+    // das leituras que as Security Rules restringem à administradora.
+    await auth?.currentUser?.getIdToken(true);
+
     const configuracoes = await carregarConfiguracoes();
     const lembretes = configuracoes.lembretes;
     if (!lembretes?.lembreteAtivo || !lembretes.canais.whatsapp) return [];

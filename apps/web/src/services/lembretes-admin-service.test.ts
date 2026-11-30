@@ -5,7 +5,12 @@ const { getDocMock, getDocsMock, setDocMock, authState, dbState } = vi.hoisted((
   getDocMock: vi.fn(),
   getDocsMock: vi.fn(),
   setDocMock: vi.fn(),
-  authState: { currentUser: { uid: 'admin-1' } as { uid: string } | null },
+  authState: {
+    currentUser: {
+      uid: 'admin-1',
+      getIdToken: vi.fn(async () => 'fresh-admin-token'),
+    } as { uid: string; getIdToken: (forceRefresh?: boolean) => Promise<string> } | null,
+  },
   dbState: { value: { name: 'firestore' } as object | null },
 }));
 
@@ -44,7 +49,10 @@ const docSnapshot = (id: string, data: Record<string, unknown>) => ({ id, data: 
 describe('lembretes-admin-service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    authState.currentUser = { uid: 'admin-1' };
+    authState.currentUser = {
+      uid: 'admin-1',
+      getIdToken: vi.fn(async () => 'fresh-admin-token'),
+    };
     getDocMock.mockResolvedValue({ exists: () => true, data: () => clinicSettingsFixture });
     getDocsMock.mockImplementation(async (ref: { collection: string }) => {
       if (ref.collection === 'agendamentos') {
@@ -79,6 +87,7 @@ describe('lembretes-admin-service', () => {
     const fila = await gerarFilaLembretesAdmin(now);
     expect(fila.map((item) => item.id)).toEqual(['soon']);
     expect(fila[0]?.clienteTelefone).toBe('11999998888');
+    expect(authState.currentUser?.getIdToken).toHaveBeenCalledWith(true);
   });
 
   it('não consulta agendamentos quando lembretes ou canal WhatsApp estão desligados', async () => {
@@ -100,6 +109,14 @@ describe('lembretes-admin-service', () => {
     authState.currentUser = null;
     await expect(gerarFilaLembretesAdmin(now)).rejects.toThrow(
       /entre com a conta da administradora/i,
+    );
+  });
+
+  it('explica como corrigir a permissão negada pelo Firestore', async () => {
+    getDocsMock.mockRejectedValueOnce({ code: 'permission-denied' });
+
+    await expect(gerarFilaLembretesAdmin(now)).rejects.toThrow(
+      /leitura necessária para montar a fila.*regras atuais estão publicadas.*permissão de administradora/i,
     );
   });
 
