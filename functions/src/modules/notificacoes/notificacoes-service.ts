@@ -141,7 +141,7 @@ export async function criarNotificacaoCancelamento(
       sinalRetido,
       classificacaoCancelamento: classificacaoFinal,
       sinalDisponivelReagendamento: !sinalRetido,
-      motivo: motivo || undefined,
+      ...(motivo ? { motivo } : {}),
       valorSinalEmCentavos: agendamento.valorSinalEmCentavos,
     },
   };

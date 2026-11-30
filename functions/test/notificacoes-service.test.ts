@@ -116,6 +116,13 @@ describe('Serviço de Notificações Internas (Backend)', () => {
       expect(notif.metadados?.['classificacaoCancelamento']).toBe('no_prazo');
       expect(notif.metadados?.['sinalDisponivelReagendamento']).toBe(true);
     });
+
+    it('omite o motivo dos metadados quando não foi informado', async () => {
+      const notif = await criarNotificacaoCancelamento(mockAgendamento, false, repo);
+
+      expect(notif.metadados).not.toHaveProperty('motivo');
+      expect(Object.values(notif.metadados ?? {}).every((value) => value !== undefined)).toBe(true);
+    });
   });
 
   describe('4. Lembrete', () => {
