@@ -347,12 +347,28 @@ export const AgendamentoDetalhesModal: React.FC<AgendamentoDetalhesModalProps> =
             <div className="flex items-center justify-between py-1.5">
               <dt className="text-[var(--color-text-secondary)]">Pagamento do sinal (30%):</dt>
               <dd className="font-semibold">
-                {agendamento.sinalPago > 0 ? (
+                {agendamento.statusPagamento === 'pago' && agendamento.sinalPago > 0 ? (
                   <span className="inline-flex items-center gap-1 text-[var(--color-success-text)] font-bold">
                     <span>R$ {agendamento.sinalPago.toFixed(2).replace('.', ',')}</span>
                     <span className="rounded bg-emerald-100 px-1.5 py-0.2 text-[10px] uppercase font-bold text-emerald-800">
                       Pago
                     </span>
+                  </span>
+                ) : agendamento.statusPagamento === 'isento' ? (
+                  <span className="text-[var(--color-text-secondary)] font-bold">Isento</span>
+                ) : agendamento.statusPagamento === 'recusado' ? (
+                  <span className="text-[var(--color-error-text)] font-bold">
+                    Pagamento recusado
+                  </span>
+                ) : agendamento.statusPagamento === 'expirado' ? (
+                  <span className="text-[var(--color-warning-text)] font-bold">
+                    Pagamento expirado
+                  </span>
+                ) : agendamento.statusPagamento === 'estornado' ? (
+                  <span className="text-[var(--color-text-secondary)] font-bold">Estornado</span>
+                ) : agendamento.statusPagamento === 'cancelado' ? (
+                  <span className="text-[var(--color-text-secondary)] font-bold">
+                    Pagamento cancelado
                   </span>
                 ) : (
                   <span className="text-[var(--color-warning-text)] font-bold">

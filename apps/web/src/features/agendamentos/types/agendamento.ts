@@ -15,6 +15,8 @@ export interface Agendamento {
   horarioFormatado: string;
   valorTotal: number;
   sinalPago: number;
+  statusPagamento?:
+    'pendente' | 'pago' | 'recusado' | 'cancelado' | 'estornado' | 'expirado' | 'isento';
   status: StatusAgendamento;
   imagemUrl?: string;
   observacao?: string;

@@ -77,7 +77,7 @@ function mapSharedAgendamentoToAgendaItem(item: SharedAgendamento): AgendamentoA
     duracao: `${item.duracaoMinutos} min`,
     valor: item.valorTotalEmCentavos / 100,
     status: item.status,
-    sinalPago: !item.sinalIsento && item.valorSinalEmCentavos > 0,
+    sinalPago: item.statusPagamento === 'pago' && !item.sinalIsento,
   };
 }
 

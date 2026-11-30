@@ -49,6 +49,15 @@ export function validarTransicaoStatus(
 
 export const metodoPagamentoSchema = z.enum(['pix', 'cartao', 'boleto', 'dinheiro', 'presencial']);
 
+const statusPagamentoAgendamentoSchema = z.enum([
+  'pendente',
+  'pago',
+  'recusado',
+  'cancelado',
+  'estornado',
+  'expirado',
+]);
+
 export const origemAgendamentoSchema = z.enum(['app_cliente', 'presencial_admin']);
 
 export const solicitarAgendamentoInputSchema = z.object({
@@ -121,6 +130,8 @@ export const agendamentoSchema = z.object({
   profissionalId: z.string().min(1),
   profissionalNome: z.string().min(1),
   status: statusAgendamentoSchema,
+  statusPagamento: statusPagamentoAgendamentoSchema.optional(),
+  valorSinalPagoEmCentavos: z.number().int().nonnegative().optional(),
   metodoPagamento: metodoPagamentoSchema,
   origem: origemAgendamentoSchema,
   sinalIsento: z.boolean(),

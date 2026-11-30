@@ -58,7 +58,11 @@ export function mapBackendAgendamentoToUi(item: SharedAgendamento): UiAgendament
     dataFormatada: `${diaSemana}, ${dia} ${mes}`,
     horarioFormatado: `${horaInicio} - ${horaFim}`,
     valorTotal: item.valorTotalEmCentavos / 100,
-    sinalPago: item.valorSinalEmCentavos / 100,
+    statusPagamento: item.statusPagamento ?? (item.sinalIsento ? 'isento' : 'pendente'),
+    sinalPago:
+      (item.statusPagamento === 'pago' && !item.sinalIsento
+        ? (item.valorSinalPagoEmCentavos ?? item.valorSinalEmCentavos)
+        : 0) / 100,
     status: statusUi,
     imagemUrl: resolveLocalServiceImage(item.servicoId, item.servicoNome),
     observacao: item.observacoes,
