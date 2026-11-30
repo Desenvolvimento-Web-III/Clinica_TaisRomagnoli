@@ -18,10 +18,18 @@ export const dayOfWeekSchema = z.union([
 ]);
 
 export const clinicContactsSchema = z.object({
-  telefone: z.string().trim().min(8, 'Telefone inválido'),
-  whatsapp: z.string().trim().min(8, 'WhatsApp inválido'),
-  email: z.string().trim().email('E-mail de contato inválido'),
-  endereco: z.string().trim().min(5, 'Endereço da clínica é obrigatório'),
+  telefone: z.string().trim().min(8, 'Telefone inválido').max(20, 'Telefone muito longo'),
+  whatsapp: z.string().trim().min(8, 'WhatsApp inválido').max(20, 'WhatsApp muito longo'),
+  email: z
+    .string()
+    .trim()
+    .email('E-mail de contato inválido')
+    .max(254, 'E-mail de contato muito longo'),
+  endereco: z
+    .string()
+    .trim()
+    .min(5, 'Endereço da clínica é obrigatório')
+    .max(200, 'Endereço da clínica muito longo'),
 });
 
 export const clinicPoliciesSchema = z.object({
