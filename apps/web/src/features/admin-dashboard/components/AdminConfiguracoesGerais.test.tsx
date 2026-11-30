@@ -36,9 +36,9 @@ describe('AdminConfiguracoesGerais', () => {
     );
 
     expect(screen.getByLabelText(/Telefone Comercial/i)).toHaveAttribute('minLength', '8');
-    expect(screen.getByLabelText(/Telefone Comercial/i)).toHaveAttribute('maxLength', '20');
+    expect(screen.getByLabelText(/Telefone Comercial/i)).toHaveAttribute('maxLength', '15');
     expect(screen.getByLabelText(/WhatsApp Comercial/i)).toHaveAttribute('minLength', '8');
-    expect(screen.getByLabelText(/WhatsApp Comercial/i)).toHaveAttribute('maxLength', '20');
+    expect(screen.getByLabelText(/WhatsApp Comercial/i)).toHaveAttribute('maxLength', '15');
     expect(screen.getByLabelText(/E-mail de Contato/i)).toHaveAttribute('maxLength', '254');
     expect(screen.getByLabelText(/Endereço Físico/i)).toHaveAttribute('minLength', '5');
     expect(screen.getByLabelText(/Endereço Físico/i)).toHaveAttribute('maxLength', '200');
@@ -96,5 +96,22 @@ describe('AdminConfiguracoesGerais', () => {
         screen.getByText(/Configurações gerais da clínica atualizadas com sucesso!/i),
       ).toBeInTheDocument();
     });
+  });
+
+  it('aplica máscara brasileira aos campos de telefone e WhatsApp', async () => {
+    render(<AdminConfiguracoesGerais />);
+    await waitFor(() => {
+      expect(screen.queryByText(/Carregando configurações/i)).not.toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Telefone Comercial/i), {
+      target: { value: '11912345678' },
+    });
+    fireEvent.change(screen.getByLabelText(/WhatsApp Comercial/i), {
+      target: { value: '1133334444' },
+    });
+
+    expect(screen.getByLabelText(/Telefone Comercial/i)).toHaveValue('(11) 91234-5678');
+    expect(screen.getByLabelText(/WhatsApp Comercial/i)).toHaveValue('(11) 3333-4444');
   });
 });
