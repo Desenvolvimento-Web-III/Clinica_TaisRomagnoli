@@ -83,7 +83,8 @@ export class InMemoryServicosRepository implements ServicosRepository {
  * Converte documento Firestore para ServicoModel normalizado
  */
 function mapFirestoreDocToServico(id: string, data: Record<string, unknown>): ServicoModel {
-  const nome = (data['nome'] as string) || (data['name'] as string) || '';
+  const nome =
+    (data['nome_servico'] as string) || (data['nome'] as string) || (data['name'] as string) || '';
   const duracaoMinutos = Number(
     data['duracaoMinutos'] ?? data['duracao'] ?? data['durationMinutes'] ?? 60,
   );
