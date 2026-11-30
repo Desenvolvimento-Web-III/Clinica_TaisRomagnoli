@@ -7,6 +7,7 @@ import {
   cancelarAgendamentoBackend,
   alterarAgendamentoBackend,
   listarAgendamentosBackend,
+  criarAgendamentoApi,
   criarAgendamento,
   carregarAgendamentos,
 } from './agendamentos-service';
@@ -133,6 +134,35 @@ describe('agendamentos-service', () => {
         headers: expect.objectContaining({
           Authorization: 'Bearer fake-jwt-token',
         }),
+      }),
+    );
+  });
+
+  it('criarAgendamentoApi usa o endpoint Coolify e encaminha o cliente selecionado', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ dados: agendamentoMock }),
+    } as Response);
+
+    const resultado = await criarAgendamentoApi(
+      {
+        servicoId: 'massagem-relaxante',
+        servicoNome: 'Massagem Relaxante',
+        duracaoMinutos: 60,
+        valorTotalEmCentavos: 17000,
+        dataHoraInicio: '2026-10-22T10:00:00.000Z',
+        metodoPagamento: 'presencial',
+        isencaoSinalAdmin: true,
+      },
+      'cliente-789',
+    );
+
+    expect(resultado.sucesso).toBe(true);
+    expect(global.fetch).toHaveBeenCalledWith(
+      'https://api.clinica.test/solicitarAgendamento',
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('"clienteId":"cliente-789"'),
       }),
     );
   });
