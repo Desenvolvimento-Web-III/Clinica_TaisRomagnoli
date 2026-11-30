@@ -88,7 +88,8 @@ export function AgendamentoFlowPage() {
   // Estados do fluxo
   const [step, setStep] = useState<FlowStep>('calendario');
   const nomeCliente = currentUser ? getUserDisplayName(currentUser) : 'Entre na sua conta';
-  const [configuracaoHorarios, setConfiguracaoHorarios] = useState<HorariosFuncionamento>(configuracaoHorariosVazia);
+  const [configuracaoHorarios, setConfiguracaoHorarios] =
+    useState<HorariosFuncionamento>(configuracaoHorariosVazia);
   const [dataSelecionada, setDataSelecionada] = useState<string>('');
   const [horarioSelecionado, setHorarioSelecionado] = useState<string>('');
   const [horariosBackendState, setHorariosBackendState] = useState<{
@@ -115,28 +116,29 @@ export function AgendamentoFlowPage() {
         setConfiguracaoHorarios(configuracao);
         setConfiguracaoHorariosCarregada(true);
         setDataSelecionada((atual) => {
-        const dataAtual = new Date(`${atual}T12:00:00`);
-        const diaAtualEstaAberto = configuracao.dias.some(
-          (dia) => dia.dia === dataAtual.getDay() && dia.ativo && dia.turnos.length > 0,
-        );
-        if (atual >= hojeIsoLocal() && diaAtualEstaAberto) return atual;
-
-        const proximaData = new Date();
-        if (proximaData.getHours() >= 18) proximaData.setDate(proximaData.getDate() + 1);
-        for (let i = 0; i < 14; i += 1) {
-          const diaAberto = configuracao.dias.some(
-            (dia) => dia.dia === proximaData.getDay() && dia.ativo && dia.turnos.length > 0,
+          const dataAtual = new Date(`${atual}T12:00:00`);
+          const diaAtualEstaAberto = configuracao.dias.some(
+            (dia) => dia.dia === dataAtual.getDay() && dia.ativo && dia.turnos.length > 0,
           );
-          if (diaAberto) {
-            return `${proximaData.getFullYear()}-${String(proximaData.getMonth() + 1).padStart(2, '0')}-${String(proximaData.getDate()).padStart(2, '0')}`;
+          if (atual >= hojeIsoLocal() && diaAtualEstaAberto) return atual;
+
+          const proximaData = new Date();
+          if (proximaData.getHours() >= 18) proximaData.setDate(proximaData.getDate() + 1);
+          for (let i = 0; i < 14; i += 1) {
+            const diaAberto = configuracao.dias.some(
+              (dia) => dia.dia === proximaData.getDay() && dia.ativo && dia.turnos.length > 0,
+            );
+            if (diaAberto) {
+              return `${proximaData.getFullYear()}-${String(proximaData.getMonth() + 1).padStart(2, '0')}-${String(proximaData.getDate()).padStart(2, '0')}`;
+            }
+            proximaData.setDate(proximaData.getDate() + 1);
           }
-          proximaData.setDate(proximaData.getDate() + 1);
-        }
-        return atual;
+          return atual;
         });
       })
       .catch(() => {
-        if (ativo) setErroDisponibilidade('A clínica ainda não configurou os horários de funcionamento.');
+        if (ativo)
+          setErroDisponibilidade('A clínica ainda não configurou os horários de funcionamento.');
       });
     return () => {
       ativo = false;
@@ -150,21 +152,23 @@ export function AgendamentoFlowPage() {
     }
 
     let ativo = true;
-    void obterFichaAnamneseApi(uid).then((res) => {
-      if (!ativo) return;
-      const completa = Boolean(
-        res.sucesso && res.dados && fichaAnamneseSchema.safeParse(res.dados).success,
-      );
-      setAnamneseCompleta(completa);
-      if (completa && res.dados) {
-        setRemoteAvaliacaoState({
-          uid,
-          avaliacao: avaliarBloqueioContraindicacao(res.dados),
-        });
-      }
-    }).catch(() => {
-      if (ativo) setAnamneseCompleta(false);
-    });
+    void obterFichaAnamneseApi(uid)
+      .then((res) => {
+        if (!ativo) return;
+        const completa = Boolean(
+          res.sucesso && res.dados && fichaAnamneseSchema.safeParse(res.dados).success,
+        );
+        setAnamneseCompleta(completa);
+        if (completa && res.dados) {
+          setRemoteAvaliacaoState({
+            uid,
+            avaliacao: avaliarBloqueioContraindicacao(res.dados),
+          });
+        }
+      })
+      .catch(() => {
+        if (ativo) setAnamneseCompleta(false);
+      });
     return () => {
       ativo = false;
     };
@@ -214,9 +218,7 @@ export function AgendamentoFlowPage() {
   }, [dataSelecionada, selectedServiceId, duracaoAtual, horariosQueryKey, servicoAtual]);
 
   const horariosDisponiveis =
-    horariosBackendState?.key === horariosQueryKey
-      ? horariosBackendState.slots
-      : [];
+    horariosBackendState?.key === horariosQueryKey ? horariosBackendState.slots : [];
   const horariosCarregando = Boolean(
     dataSelecionada && servicoAtual && horariosBackendState?.key !== horariosQueryKey,
   );
@@ -270,8 +272,12 @@ export function AgendamentoFlowPage() {
       setCardErrors({});
     }
 
-    const dataHoraLocalMs = new Date(`${dataSelecionada}T${horarioSelecionado}:00`).getTime();
-    if (dataHoraLocalMs < Date.now()) {
+    // A data e a hora selecionadas representam horário local. Não acrescente `Z`
+    // manualmente: isso as reinterpretaria como UTC e poderia torná-las passadas
+    // em dispositivos com fuso diferente.
+    const dataHoraLocal = new Date(`${dataSelecionada}T${horarioSelecionado}:00`);
+    const dataHoraLocalMs = dataHoraLocal.getTime();
+    if (Number.isNaN(dataHoraLocalMs) || dataHoraLocalMs <= Date.now()) {
       setErroAgendamento(
         'Não é permitido realizar agendamento para uma data ou horário que já passou.',
       );
@@ -295,7 +301,7 @@ export function AgendamentoFlowPage() {
     }
 
     const fimHora = calcularFimHorario(horarioSelecionado, servicoAtual.durationMinutes);
-    const dataHoraInicioIso = `${dataSelecionada}T${horarioSelecionado}:00.000Z`;
+    const dataHoraInicioIso = dataHoraLocal.toISOString();
 
     setSubmittingAgendamento(true);
     try {
@@ -329,13 +335,29 @@ export function AgendamentoFlowPage() {
   };
 
   if (firestoreServices === null || (!configuracaoHorariosCarregada && !erroDisponibilidade)) {
-    return <AppShell activeTab="inicio" title="Carregando agendamento"><p role="status">Consultando os dados da clínica…</p></AppShell>;
+    return (
+      <AppShell activeTab="inicio" title="Carregando agendamento">
+        <p role="status">Consultando os dados da clínica…</p>
+      </AppShell>
+    );
   }
   if (erroDisponibilidade && !configuracaoHorariosCarregada) {
-    return <AppShell activeTab="inicio" title="Agenda indisponível" description={erroDisponibilidade}><Link to="/servicos">Voltar ao catálogo</Link></AppShell>;
+    return (
+      <AppShell activeTab="inicio" title="Agenda indisponível" description={erroDisponibilidade}>
+        <Link to="/servicos">Voltar ao catálogo</Link>
+      </AppShell>
+    );
   }
   if (!servicoAtual) {
-    return <AppShell activeTab="inicio" title="Serviço indisponível" description="O serviço selecionado não foi encontrado no catálogo atual."><Link to="/servicos">Voltar ao catálogo</Link></AppShell>;
+    return (
+      <AppShell
+        activeTab="inicio"
+        title="Serviço indisponível"
+        description="O serviço selecionado não foi encontrado no catálogo atual."
+      >
+        <Link to="/servicos">Voltar ao catálogo</Link>
+      </AppShell>
+    );
   }
 
   // ==========================================
@@ -344,55 +366,64 @@ export function AgendamentoFlowPage() {
   if (step === 'calendario') {
     return (
       <>
-      {anamneseCompleta !== true ? (
-        <div
-          role="alert"
-          className="mx-auto mb-4 flex max-w-5xl items-center justify-between gap-4 rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-950"
-        >
-          <span>
-            <strong>Ficha de anamnese não preenchida.</strong> Preencha antes de reservar qualquer
-            serviço.
-          </span>
-          <Link className="shrink-0 font-semibold underline" to="/anamnese">
-            Preencher ficha
-          </Link>
-        </div>
-      ) : null}
-      {erroDisponibilidade ? <p role="alert" className="mx-auto max-w-5xl px-4 py-3 text-sm text-[var(--color-error-text)]">{erroDisponibilidade}</p> : null}
-      <BookingCalendar
-        dataSelecionada={dataSelecionada}
-        horarioSelecionado={horarioSelecionado}
-        horariosDisponiveis={horariosDisponiveis}
-        horariosCarregando={horariosCarregando}
-        diasAtivosClinica={configuracaoHorarios.dias
-          .filter((dia) => dia.ativo && dia.turnos.length > 0)
-          .map((dia) => dia.dia)}
-        onSelectData={(isoDate) => setDataSelecionada(isoDate)}
-        onSelectHorario={(hora) => setHorarioSelecionado(hora)}
-        onConfirmar={() => {
-          if (anamneseCompleta !== true) {
-            setErroAgendamento('Preencha sua ficha de anamnese antes de reservar qualquer serviço.');
-            return;
-          }
-          if (!horarioSelecionado) return;
-          const agora = new Date();
-          const y = agora.getFullYear();
-          const m = String(agora.getMonth() + 1).padStart(2, '0');
-          const d = String(agora.getDate()).padStart(2, '0');
-          const hojeIso = `${y}-${m}-${d}`;
-          if (dataSelecionada < hojeIso) {
-            return;
-          }
-          if (dataSelecionada === hojeIso) {
-            const horaMinutoAtual = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
-            if (horarioSelecionado <= horaMinutoAtual) {
+        {anamneseCompleta !== true ? (
+          <div
+            role="alert"
+            className="mx-auto mb-4 flex max-w-5xl items-center justify-between gap-4 rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+          >
+            <span>
+              <strong>Ficha de anamnese não preenchida.</strong> Preencha antes de reservar qualquer
+              serviço.
+            </span>
+            <Link className="shrink-0 font-semibold underline" to="/anamnese">
+              Preencher ficha
+            </Link>
+          </div>
+        ) : null}
+        {erroDisponibilidade ? (
+          <p
+            role="alert"
+            className="mx-auto max-w-5xl px-4 py-3 text-sm text-[var(--color-error-text)]"
+          >
+            {erroDisponibilidade}
+          </p>
+        ) : null}
+        <BookingCalendar
+          dataSelecionada={dataSelecionada}
+          horarioSelecionado={horarioSelecionado}
+          horariosDisponiveis={horariosDisponiveis}
+          horariosCarregando={horariosCarregando}
+          diasAtivosClinica={configuracaoHorarios.dias
+            .filter((dia) => dia.ativo && dia.turnos.length > 0)
+            .map((dia) => dia.dia)}
+          onSelectData={(isoDate) => setDataSelecionada(isoDate)}
+          onSelectHorario={(hora) => setHorarioSelecionado(hora)}
+          onConfirmar={() => {
+            if (anamneseCompleta !== true) {
+              setErroAgendamento(
+                'Preencha sua ficha de anamnese antes de reservar qualquer serviço.',
+              );
               return;
             }
-          }
-          setStep('confirmacao');
-        }}
-        onVoltar={() => navigate('/servicos')}
-      />
+            if (!horarioSelecionado) return;
+            const agora = new Date();
+            const y = agora.getFullYear();
+            const m = String(agora.getMonth() + 1).padStart(2, '0');
+            const d = String(agora.getDate()).padStart(2, '0');
+            const hojeIso = `${y}-${m}-${d}`;
+            if (dataSelecionada < hojeIso) {
+              return;
+            }
+            if (dataSelecionada === hojeIso) {
+              const horaMinutoAtual = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
+              if (horarioSelecionado <= horaMinutoAtual) {
+                return;
+              }
+            }
+            setStep('confirmacao');
+          }}
+          onVoltar={() => navigate('/servicos')}
+        />
       </>
     );
   }
