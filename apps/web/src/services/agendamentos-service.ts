@@ -229,7 +229,7 @@ export async function alterarAgendamentoBackend(
 }
 
 /**
- * Cancela um agendamento existente na Cloud Function do backend com validação da regra de 3 horas.
+ * Cancela um agendamento existente na API do Coolify com validação da regra de 3 horas.
  */
 export async function cancelarAgendamentoBackend(
   input: CancelarAgendamentoInput,
@@ -241,7 +241,14 @@ export async function cancelarAgendamentoBackend(
   }
 
   try {
-    const url = `${getFunctionsBaseUrl()}/cancelarAgendamento`;
+    const apiBaseUrl =
+      environment.availabilityApiBaseUrl ??
+      (environment.useFirebaseEmulators ? getFunctionsBaseUrl() : null);
+    if (!apiBaseUrl) {
+      return { sucesso: false, erro: 'A API do Coolify não está configurada.' };
+    }
+
+    const url = `${apiBaseUrl}/cancelarAgendamento`;
     const response = await fetch(url, {
       method: 'POST',
       headers: {

@@ -18,6 +18,7 @@ import { registrarAuditoria } from './modules/auditoria/auditoria-service.js';
 import { FirestoreAgendamentosRepository } from './modules/agendamentos/agendamentos-repository.js';
 import {
   AgendamentoBusinessError,
+  cancelarAgendamentoExistente as cancelarAgendamentoService,
   atualizarStatusAgendamento as atualizarStatusAgendamentoService,
 } from './modules/agendamentos/agendamentos-service.js';
 import { FirestoreBloqueiosRepository } from './modules/agenda/bloqueios-repository.js';
@@ -27,6 +28,7 @@ import { FirestoreNotificacoesRepository } from './modules/notificacoes/notifica
 import { FirestoreProfissionaisRepository } from './modules/profissionais/profissionais-repository.js';
 import { FirestoreServicosRepository } from './modules/servicos/servicos-repository.js';
 import {
+  cancelarAgendamentoInputSchema,
   atualizarStatusAgendamentoInputSchema,
   salvarFichaAnamneseInputSchema,
 } from '@clinica/shared';
@@ -124,6 +126,7 @@ type AuditInput = Parameters<typeof registrarAuditoria>[0];
 interface CoolifyApiDependencies {
   firestore: Firestore;
   authVerifier: AuthTokenVerifier;
+  cancelAppointment: typeof cancelarAgendamentoService;
   updateAppointmentStatus: typeof atualizarStatusAgendamentoService;
   writeAudit: (input: AuditInput) => Promise<unknown>;
 }
@@ -133,6 +136,7 @@ export function createCoolifyApi(
 ): ReturnType<typeof createServer> {
   const firestore = overrides.firestore ?? createFirestore();
   const authVerifier = overrides.authVerifier ?? getAuth();
+  const cancelAppointment = overrides.cancelAppointment ?? cancelarAgendamentoService;
   const updateAppointmentStatus =
     overrides.updateAppointmentStatus ?? atualizarStatusAgendamentoService;
   const writeAudit =
@@ -220,6 +224,73 @@ export function createCoolifyApi(
     }
 
     if (url.pathname === '/salvarFichaAnamnese' && request.method !== 'POST') {
+      response.setHeader('Allow', 'POST, OPTIONS');
+      sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
+      return;
+    }
+
+    if (url.pathname === '/cancelarAgendamento' && request.method === 'POST') {
+      try {
+        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        const payload = cancelarAgendamentoInputSchema.safeParse(await readJsonBody(request));
+        if (!payload.success) {
+          sendJson(response, 400, { error: 'Dados da requisição inválidos.' });
+          return;
+        }
+
+        const agendamento = await cancelAppointment(
+          payload.data,
+          user,
+          new FirestoreAgendamentosRepository(firestore),
+          new FirestoreNotificacoesRepository(firestore),
+        );
+
+        try {
+          await writeAudit({
+            usuarioId: user.uid,
+            usuarioEmail: user.email ?? null,
+            usuarioRole: user.isAdmin ? 'admin' : 'cliente',
+            acao: 'agendamento.cancelado',
+            recurso: 'agendamentos',
+            recursoId: agendamento.id,
+            dadosAfetados: {
+              status: agendamento.status,
+              classificacaoCancelamento: agendamento.classificacaoCancelamento,
+              sinalRetido: agendamento.sinalRetido,
+            },
+            ip: request.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() ?? null,
+            userAgent: request.headers['user-agent'] ?? null,
+          });
+        } catch (error) {
+          console.error('Erro ao gravar auditoria do cancelamento:', error);
+        }
+
+        sendJson(response, 200, {
+          sucesso: true,
+          mensagem: 'Agendamento cancelado.',
+          dados: agendamento,
+        });
+        return;
+      } catch (error) {
+        if (error instanceof AuthError || error instanceof AgendamentoBusinessError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        if (error instanceof SyntaxError) {
+          sendJson(response, 400, { error: 'O corpo da requisição não contém JSON válido.' });
+          return;
+        }
+        if (error instanceof RequestBodyError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        console.error('Erro ao cancelar agendamento no serviço Coolify:', error);
+        sendJson(response, 500, { error: 'Erro interno ao cancelar agendamento.' });
+        return;
+      }
+    }
+
+    if (url.pathname === '/cancelarAgendamento' && request.method !== 'POST') {
       response.setHeader('Allow', 'POST, OPTIONS');
       sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
       return;

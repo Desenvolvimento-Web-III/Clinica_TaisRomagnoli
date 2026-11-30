@@ -3,7 +3,10 @@ import type { AddressInfo } from 'node:net';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import type { AuthTokenVerifier } from '../src/middlewares/auth-middleware.js';
-import { atualizarStatusAgendamento } from '../src/modules/agendamentos/agendamentos-service.js';
+import {
+  atualizarStatusAgendamento,
+  cancelarAgendamentoExistente,
+} from '../src/modules/agendamentos/agendamentos-service.js';
 import { createCoolifyApi } from '../src/coolify-availability-api.js';
 
 const ALLOWED_ORIGIN = 'https://clinica.kndevs.tech';
@@ -40,6 +43,38 @@ afterEach(async () => {
 });
 
 describe('Coolify API de disponibilidade', () => {
+  it('cancela para cliente autenticado aplicando o serviço de domínio e registra auditoria', async () => {
+    const cancelled = { id: 'ag-1', status: 'cancelado' } as never;
+    const cancelAppointment = vi
+      .fn<typeof cancelarAgendamentoExistente>()
+      .mockResolvedValue(cancelled);
+    const writeAudit = vi.fn().mockResolvedValue(undefined);
+    const baseUrl = await startServer({
+      authVerifier: verifierFor({ email: 'cliente@example.com', role: 'client' }),
+      cancelAppointment,
+      writeAudit,
+    });
+
+    const response = await fetch(`${baseUrl}/cancelarAgendamento`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: 'Bearer cliente-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ agendamentoId: 'ag-1', motivo: 'Imprevisto' }),
+    });
+    const body = (await response.json()) as { dados: { status: string } };
+
+    expect(response.status).toBe(200);
+    expect(body.dados.status).toBe('cancelado');
+    expect(cancelAppointment).toHaveBeenCalledOnce();
+    expect(cancelAppointment.mock.calls[0]?.[1]).toMatchObject({ uid: 'user-1', isAdmin: false });
+    expect(writeAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ acao: 'agendamento.cancelado', recursoId: 'ag-1' }),
+    );
+  });
+
   it('responde ao preflight CORS para a origem da clínica e o método POST', async () => {
     const baseUrl = await startServer();
 
