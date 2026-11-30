@@ -172,6 +172,10 @@ describe('agendamentos-service', () => {
 
     expect(resultado.sucesso).toBe(true);
     expect(resultado.dados?.status).toBe('cancelado');
+    expect(global.fetch).toHaveBeenCalledWith(
+      'https://api.clinica.test/cancelarAgendamento',
+      expect.objectContaining({ method: 'POST' }),
+    );
   });
 
   it('alterarAgendamentoBackend executa POST com reagendamento', async () => {

@@ -10,7 +10,8 @@ projeto fictício `demo-clinica-local` e o Emulator Suite.
 O código do frontend será organizado por `features` conforme o produto crescer. Elementos realmente
 genéricos ficam em `components/ui`, enquanto acesso ao Firebase fica em `lib/firebase`. Cloud
 Functions permanecem para operações ainda não migradas. A API HTTP no Coolify atende a consulta de
-disponibilidade, o salvamento da anamnese e a atualização administrativa do status do agendamento.
+disponibilidade, o salvamento da anamnese, o cancelamento de agendamentos e a atualização
+administrativa do status do agendamento.
 Contratos puros comuns ao frontend e backend ficam em `@clinica/shared`; componentes React, Firebase
 e infraestrutura não.
 
