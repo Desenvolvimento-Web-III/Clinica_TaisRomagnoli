@@ -45,6 +45,7 @@ vi.mock('@/config/env', () => ({
   environment: {
     firebase: { projectId: 'demo-clinica-tests' },
     useFirebaseEmulators: true,
+    availabilityApiBaseUrl: 'https://api.clinica.test',
   },
 }));
 
@@ -291,9 +292,42 @@ describe('agendamentos-service', () => {
     expect(resultadoBloqueio.statusCode).toBe(422);
     expect(resultadoBloqueio.erro).toContain('liberação médica');
     expect(global.fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/atualizarStatusAgendamento'),
+      'https://api.clinica.test/atualizarStatusAgendamento',
       expect.objectContaining({ method: 'POST' }),
     );
+  });
+
+  it('não tenta Cloud Functions remoto se a API do Coolify não estiver configurada', async () => {
+    const apiUrlOriginal = environment.availabilityApiBaseUrl;
+    const emuladoresOriginal = environment.useFirebaseEmulators;
+    Object.defineProperty(environment, 'availabilityApiBaseUrl', {
+      configurable: true,
+      value: null,
+    });
+    Object.defineProperty(environment, 'useFirebaseEmulators', {
+      configurable: true,
+      value: false,
+    });
+
+    try {
+      const resultado = await atualizarStatusAgendamentoBackend(
+        { agendamentoId: 'ag-123', novoStatus: 'confirmado' },
+        'admin-jwt',
+      );
+
+      expect(resultado.sucesso).toBe(false);
+      expect(resultado.erro).toBe('A API do Coolify não está configurada.');
+      expect(global.fetch).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(environment, 'availabilityApiBaseUrl', {
+        configurable: true,
+        value: apiUrlOriginal,
+      });
+      Object.defineProperty(environment, 'useFirebaseEmulators', {
+        configurable: true,
+        value: emuladoresOriginal,
+      });
+    }
   });
 
   it('listarAgendamentosBackend limita a consulta ao cliente solicitado', async () => {
