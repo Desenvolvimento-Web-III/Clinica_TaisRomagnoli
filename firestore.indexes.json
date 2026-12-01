@@ -83,6 +83,56 @@
       ]
     },
     {
+      "collectionGroup": "pagamentos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "clienteId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "pagamentos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "clienteId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "pagamentos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "expiraEmIso", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "creditos_sinal",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "clienteId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "geradoEm", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "webhooks_pagamento",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "statusProcessamento", "order": "ASCENDING" },
+        { "fieldPath": "recebidoEm", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "webhooks_pagamento",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "mpPaymentId", "order": "ASCENDING" },
+        { "fieldPath": "recebidoEm", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "notificacoes",
       "queryScope": "COLLECTION",
       "fields": [

@@ -1,14 +1,14 @@
 import { z } from 'zod';
 import { metodoPagamentoSchema } from './agendamento.js';
 import type { MetodoPagamento } from '../types/agendamento.js';
+import {
+  mercadoPagoMetadadosSchema,
+  provedorPagamentoSchema,
+  statusPagamentoDominioSchema,
+  tipoCobrancaPagamentoSchema,
+} from './mercado-pago.js';
 
-export const statusPagamentoSchema = z.enum([
-  'pendente',
-  'pago',
-  'cancelado',
-  'estornado',
-  'expirado',
-]);
+export const statusPagamentoSchema = statusPagamentoDominioSchema;
 
 export type StatusPagamento = z.infer<typeof statusPagamentoSchema>;
 
@@ -51,8 +51,11 @@ export const dadosCobrancaSchema = z.object({
   metodo: metodoPagamentoSchema,
   chavePix: z.string().optional(),
   codigoPixCopiaECola: z.string().optional(),
+  qrCodeBase64: z.string().optional(),
   linhaDigitavelBoleto: z.string().optional(),
   codigoBarrasBoleto: z.string().optional(),
+  ticketUrl: z.string().url().optional(),
+  checkoutUrl: z.string().url().optional(),
   instrucoes: z.string(),
   mensagemSucesso: z.string().optional(),
 });
@@ -137,6 +140,8 @@ export const cobrancaSinalSchema = z.object({
   servicoId: z.string().min(1),
   servicoNome: z.string().min(1),
   agendamentoId: z.string().optional(),
+  tipoCobranca: tipoCobrancaPagamentoSchema.optional(),
+  provedor: provedorPagamentoSchema.optional(),
   valorTotalEmCentavos: z.number().int().positive(),
   percentualSinal: z.number().min(0).max(100),
   valorSinalEmCentavos: z.number().int().nonnegative(),
@@ -144,10 +149,14 @@ export const cobrancaSinalSchema = z.object({
   metodoPagamento: metodoPagamentoSchema,
   status: statusPagamentoSchema,
   dadosCobranca: dadosCobrancaSchema,
+  mercadoPago: mercadoPagoMetadadosSchema.optional(),
+  creditoSinalId: z.string().min(1).optional(),
   expiraEmIso: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
   pagoEm: z.string().optional(),
+  retidoEm: z.string().optional(),
+  estornadoEm: z.string().optional(),
   observacoes: z.string().optional(),
 });
 

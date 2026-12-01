@@ -146,5 +146,50 @@ describe('Schema e Regras de Cobrança do Sinal de 30% (pagamento.ts)', () => {
       expect(parsed.id).toBe('cob-100');
       expect(parsed.status).toBe('pendente');
     });
+
+    it('valida cobrança enriquecida com metadados do Mercado Pago e classificação de sinal', () => {
+      const cobrancaMp = {
+        id: 'cob-mp-200',
+        clienteId: 'cliente-1',
+        clienteNome: 'Mariana Souza',
+        servicoId: 'serv-1',
+        servicoNome: 'Massagem Relaxante',
+        agendamentoId: 'ag-200',
+        tipoCobranca: 'sinal',
+        provedor: 'mercado_pago',
+        valorTotalEmCentavos: 18000,
+        percentualSinal: 30,
+        valorSinalEmCentavos: 5400,
+        saldoRestanteEmCentavos: 12600,
+        metodoPagamento: 'pix',
+        status: 'pendente',
+        dadosCobranca: {
+          metodo: 'pix',
+          codigoPixCopiaECola: '0002012658...',
+          qrCodeBase64: 'iVBORw0KGgoAAAANSUhEUg==',
+          ticketUrl: 'https://www.mercadopago.com.br/payments/555/ticket',
+          instrucoes: 'Pague o sinal de 30% via Pix Mercado Pago.',
+        },
+        mercadoPago: {
+          mpPaymentId: '555',
+          externalReference: 'cob-mp-200',
+          idempotencyKey: 'idem-cob-mp-200',
+          mpStatus: 'pending',
+          paymentMethodId: 'pix',
+          paymentTypeId: 'bank_transfer',
+          installments: 1,
+          transactionAmount: 54,
+          liveMode: false,
+        },
+        expiraEmIso: new Date(Date.now() + 1800000).toISOString(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      const parsed = cobrancaSinalSchema.parse(cobrancaMp);
+      expect(parsed.provedor).toBe('mercado_pago');
+      expect(parsed.mercadoPago?.mpPaymentId).toBe('555');
+      expect(parsed.dadosCobranca.qrCodeBase64).toBe('iVBORw0KGgoAAAANSUhEUg==');
+    });
   });
 });

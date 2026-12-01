@@ -476,6 +476,37 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Coleção raiz de cobranças e pagamentos (integração API do Mercado Pago)
+    // Leitura individual e listagem filtrada permitidas à administradora ou ao cliente titular (clienteId)
+    // Escrita bloqueada no client-side: criação, atualização e conciliação de webhooks ocorrem exclusivamente via backend (Admin SDK)
+    match /pagamentos/{pagamentoId} {
+      allow get: if isAdmin() || isDocOwner(resource.data);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.clienteId == request.auth.uid);
+      allow create, update, delete: if false;
+
+      // Subcoleção de conciliação de tentativas e transações do Mercado Pago
+      // Contém taxas do gateway, valor líquido, idempotencyKey e detalhes de conciliação: leitura restrita à administradora
+      match /transacoes/{transacaoId} {
+        allow read: if isAdmin();
+        allow write: if false;
+      }
+    }
+
+    // Carteira de créditos de sinal de 30% gerados em cancelamentos com antecedência >= 3h
+    // Leitura permitida à administradora ou ao cliente titular; geração e consumo são exclusivos do backend
+    match /creditos_sinal/{creditoId} {
+      allow get: if isAdmin() || isDocOwner(resource.data);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.clienteId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // Registro técnico de idempotência e auditoria de notificações de webhook do Mercado Pago
+    // Leitura restrita à administradora; gravação exclusiva do backend receptor de webhooks
+    match /webhooks_pagamento/{eventoId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // Regra de segurança padrão: bloqueia qualquer outro acesso não especificado
     match /{document=**} {
       allow read, write: if false;
