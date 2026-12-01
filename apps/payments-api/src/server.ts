@@ -24,6 +24,7 @@ import {
 } from './mercado-pago.js';
 import { getServiceSignalInCents } from './pricing.js';
 import { getBookingAfterApprovedSignal } from './booking-settlement.js';
+import { parseFirebaseServiceAccountJson } from './firebase-credentials.js';
 import {
   canMarkPaymentCreationAsFailed,
   getExpirationTimeMillis,
@@ -69,13 +70,7 @@ function initializeFirebaseAdmin() {
   const useEmulators =
     Boolean(process.env.FIRESTORE_EMULATOR_HOST) &&
     Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST);
-  const credentials = rawCredentials
-    ? (JSON.parse(rawCredentials.replace(/\\n/g, '\n')) as {
-        project_id: string;
-        client_email: string;
-        private_key: string;
-      })
-    : null;
+  const credentials = rawCredentials ? parseFirebaseServiceAccountJson(rawCredentials) : null;
   if (!credentials && !useEmulators) {
     throw new Error('Configure FIREBASE_SERVICE_ACCOUNT_JSON ou os emuladores Firebase locais.');
   }
