@@ -3,6 +3,7 @@ import { Link, useParams, useNavigate } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import {
   avaliarBloqueioContraindicacao,
+  isFichaAnamneseCompleta,
   type HorariosFuncionamento,
   type ResultadoAvaliacaoContraindicacao,
 } from '@clinica/shared';
@@ -17,7 +18,6 @@ import { useOptionalAuth } from '@/features/auth/auth-context';
 import { getUserDisplayName } from '@/features/auth/user-display';
 import { BookingCalendar } from '@/features/agendamentos/components/BookingCalendar';
 import { obterFichaAnamneseApi } from '@/services/anamnese-service';
-import { fichaAnamneseSchema } from '@/features/anamnese/schemas/anamnese-schema';
 import {
   buscarHorariosFuncionamento,
   consultarHorariosDisponiveis,
@@ -138,25 +138,31 @@ export function AgendamentoFlowPage() {
     }
 
     let ativo = true;
-    void obterFichaAnamneseApi(uid)
-      .then((res) => {
-        if (!ativo) return;
-        const completa = Boolean(
-          res.sucesso && res.dados && fichaAnamneseSchema.safeParse(res.dados).success,
-        );
-        setAnamneseCompleta(completa);
-        if (completa && res.dados) {
-          setRemoteAvaliacaoState({
-            uid,
-            avaliacao: avaliarBloqueioContraindicacao(res.dados),
-          });
-        }
-      })
-      .catch(() => {
-        if (ativo) setAnamneseCompleta(false);
-      });
+    const verificarAnamnese = () => {
+      void obterFichaAnamneseApi(uid)
+        .then((res) => {
+          if (!ativo) return;
+          const completa = Boolean(res.sucesso && res.dados && isFichaAnamneseCompleta(res.dados));
+          setAnamneseCompleta(completa);
+          if (completa && res.dados) {
+            setRemoteAvaliacaoState({
+              uid,
+              avaliacao: avaliarBloqueioContraindicacao(res.dados),
+            });
+          }
+        })
+        .catch(() => {
+          if (ativo) setAnamneseCompleta(false);
+        });
+    };
+
+    verificarAnamnese();
+    window.addEventListener('anamnese:atualizada', verificarAnamnese);
+    window.addEventListener('focus', verificarAnamnese);
     return () => {
       ativo = false;
+      window.removeEventListener('anamnese:atualizada', verificarAnamnese);
+      window.removeEventListener('focus', verificarAnamnese);
     };
   }, [currentUser?.uid]);
 
@@ -251,9 +257,10 @@ export function AgendamentoFlowPage() {
   // TELA 1: CALENDÁRIO (SELEÇÃO DATA/HORA)
   // ==========================================
   if (step === 'calendario') {
+    const mostrarAlertaAnamnese = !currentUser || anamneseCompleta === false;
     return (
       <>
-        {anamneseCompleta !== true ? (
+        {mostrarAlertaAnamnese ? (
           <div
             role="alert"
             className="mx-auto mb-4 flex max-w-5xl items-center justify-between gap-4 rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-950"
