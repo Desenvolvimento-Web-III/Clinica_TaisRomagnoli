@@ -25,6 +25,8 @@ Configure no recurso Coolify que executa o Dockerfile na raiz do repositório:
 | `PAYMENTS_API_ALLOWED_ORIGINS`  | Origens exatas separadas por vírgula, por exemplo `https://clinica.kndevs.tech,http://localhost:5173`.   |
 | `PORT`                          | Porta interna da API. Use `8081` no Coolify.                                                             |
 
+Cole em `FIREBASE_SERVICE_ACCOUNT_JSON` o JSON válido original da conta de serviço. Preserve os `\n` escapados dentro do valor `private_key`; não os substitua por quebras de linha reais.
+
 O endpoint público de saúde é `GET /health`. O frontend recebe somente a URL pública da API em `VITE_PAYMENTS_API_URL`; essa variável não é segredo.
 
 ## Homologação
