@@ -125,6 +125,15 @@ describe('Isolamento de dados, agendamento e ficha do cliente', () => {
 
   describe('Agendamentos (/clientes/{uid}/agendamentos/{id} e /agendamentos/{id})', () => {
     it('permite que o cliente acesse seus próprios agendamentos na subcoleção', async () => {
+      await testEnvironment.withSecurityRulesDisabled(async (context) => {
+        await context.firestore().doc('clientes/cliente-1/agendamentos/agenda-1').set({
+          clienteId: 'cliente-1',
+          status: 'confirmado',
+          statusPagamento: 'pendente',
+          valorSinalEmCentavos: 5400,
+        });
+      });
+
       const clientDb = testEnvironment
         .authenticatedContext('cliente-1', { role: 'cliente' })
         .firestore();
@@ -138,6 +147,22 @@ describe('Isolamento de dados, agendamento e ficha do cliente', () => {
       );
 
       await assertSucceeds(clientDb.doc('clientes/cliente-1/agendamentos/agenda-1').get());
+      await assertFails(
+        clientDb.doc('clientes/cliente-1/agendamentos/agenda-1').update({
+          status: 'cancelado',
+          statusPagamento: 'pago',
+          valorSinalEmCentavos: 1,
+        }),
+      );
+
+      const adminDb = testEnvironment
+        .authenticatedContext('admin-1', { role: 'admin' })
+        .firestore();
+      // A subcoleção é uma projeção mantida pelo backend; inclusive o painel
+      // administrativo deve usar endpoints confiáveis para mutações.
+      await assertFails(
+        adminDb.doc('clientes/cliente-1/agendamentos/agenda-1').update({ status: 'cancelado' }),
+      );
     });
 
     it('bloqueia outro cliente de acessar os agendamentos da subcoleção de terceiros', async () => {

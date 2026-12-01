@@ -34,6 +34,7 @@ describe('Security Rules: Permissões de Administradora e Propriedade de Dados d
         uid: 'cliente-joao',
         nome: 'João Silva',
         telefone: '(11)99999-1111',
+        cep: '01001-000',
         email: 'joao@exemplo.com',
         role: 'cliente',
         status: 'ativo',
@@ -300,9 +301,39 @@ describe('Security Rules: Permissões de Administradora e Propriedade de Dados d
       await assertSucceeds(
         ownerDb.doc('clientes/cliente-joao').update({
           telefone: '(11)98888-9999',
+          cep: '01310-100',
+          nome: 'João da Silva',
+          preferenciasContato: { whatsapp: false, email: true },
           updatedAt: new Date().toISOString(),
         }),
       );
+    });
+
+    it('permite sincronizar o e-mail cadastral apenas com o e-mail da sessão autenticada', async () => {
+      const ownerDb = testEnvironment
+        .authenticatedContext('cliente-joao', {
+          role: 'cliente',
+          email: 'joao.novo@exemplo.com',
+        })
+        .firestore();
+
+      await assertSucceeds(
+        ownerDb.doc('clientes/cliente-joao').update({ email: 'joao.novo@exemplo.com' }),
+      );
+      await assertFails(
+        ownerDb.doc('clientes/cliente-joao').update({ email: 'outra-pessoa@exemplo.com' }),
+      );
+    });
+
+    it('rejeita CEP inválido e alteração de campos financeiros ou administrativos', async () => {
+      const ownerDb = testEnvironment
+        .authenticatedContext('cliente-joao', { role: 'cliente' })
+        .firestore();
+      const profile = ownerDb.doc('clientes/cliente-joao');
+
+      await assertFails(profile.update({ cep: '1234-567' }));
+      await assertFails(profile.update({ role: 'admin' }));
+      await assertFails(profile.update({ saldoCreditos: 50000 }));
     });
 
     it('bloqueia tentativa do cliente alterar papel (role) ou status na atualização', async () => {
