@@ -30,6 +30,7 @@ describe('Security Rules: criação de agendamento direto no Firestore', () => {
     metodoPagamento: 'pix',
     origem: 'app_cliente',
     sinalIsento: false,
+    reservaExpiraEm: new Date(Date.now() + TEMPO_RESERVA_PIX_MINUTOS * 60_000),
     createdAt: '2026-11-24T12:00:00.000Z',
     updatedAt: '2026-11-24T12:00:00.000Z',
   };

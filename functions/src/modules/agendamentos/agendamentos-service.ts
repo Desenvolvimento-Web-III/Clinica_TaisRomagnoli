@@ -18,6 +18,7 @@ import {
   verificarReservaExpirada,
   calcularExpiracaoReservaTemporaria,
   TEMPO_PADRAO_RESERVA_TEMPORARIA_MINUTOS,
+  TEMPO_RESERVA_PIX_MINUTOS,
   solicitarReservaTemporariaInputSchema,
   type HorariosFuncionamento,
   type Agendamento,
@@ -327,7 +328,10 @@ export async function solicitarNovoAgendamento(
   );
 
   // Reserva temporária de horário durante o pagamento do sinal
-  const tempoReservaMinutos = parsed.tempoReservaMinutos ?? TEMPO_PADRAO_RESERVA_TEMPORARIA_MINUTOS;
+  const tempoReservaMinutos =
+    parsed.metodoPagamento === 'pix'
+      ? TEMPO_RESERVA_PIX_MINUTOS
+      : (parsed.tempoReservaMinutos ?? TEMPO_PADRAO_RESERVA_TEMPORARIA_MINUTOS);
   const reservaExpiraEm =
     statusInicial === 'pendente'
       ? calcularExpiracaoReservaTemporaria(dataReferenciaAtual, tempoReservaMinutos)

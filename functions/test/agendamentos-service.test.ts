@@ -1903,7 +1903,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
       auditoriaRepo = new InMemoryAuditoriaRepository();
     });
 
-    it('cria reserva temporária com tempo de expiração padrão de 15 minutos para agendamento de cliente', async () => {
+    it('cria reserva temporária de 30 minutos para pagamento Pix de cliente', async () => {
       const dataRef = new Date('2026-11-25T10:00:00.000Z');
       const agendamento = await criarReservaComConfigTeste(
         {
@@ -1928,14 +1928,14 @@ describe('Agendamentos Service (Functions Backend)', () => {
       );
 
       expect(agendamento.status).toBe('pendente');
-      expect(agendamento.reservaExpiraEm).toBe('2026-11-25T10:15:00.000Z');
+      expect(agendamento.reservaExpiraEm).toBe('2026-11-25T10:30:00.000Z');
 
       const logs = await auditoriaRepo.listar({ acao: 'agendamento.reserva_temporaria_criada' });
       expect(logs).toHaveLength(1);
       expect(logs[0]?.recursoId).toBe(agendamento.id);
     });
 
-    it('permite customizar o tempo de retenção da reserva temporária', async () => {
+    it('mantém o prazo de Pix em 30 minutos mesmo que o cliente envie outro valor', async () => {
       const dataRef = new Date('2026-11-25T10:00:00.000Z');
       const agendamento = await criarReservaComConfigTeste(
         {
@@ -1945,7 +1945,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
           valorTotalEmCentavos: 17000,
           dataHoraInicio: '2026-11-25T14:00:00.000Z',
           metodoPagamento: 'pix' as const,
-          tempoReservaMinutos: 30,
+          tempoReservaMinutos: 15,
         },
         clienteUser,
         repo,
@@ -2052,8 +2052,8 @@ describe('Agendamentos Service (Functions Backend)', () => {
         isAdmin: false,
       };
 
-      // Tentativa 16 minutos depois (reserva temporária já expirou)
-      const dataTentativa = new Date('2026-11-25T10:16:00.000Z');
+      // Tentativa 31 minutos depois (reserva temporária já expirou)
+      const dataTentativa = new Date('2026-11-25T10:31:00.000Z');
 
       const novoAgendamento = await solicitarAgendamentoComConfigTeste(
         {
@@ -2091,7 +2091,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
           valorTotalEmCentavos: 17000,
           dataHoraInicio: '2026-11-25T14:00:00.000Z',
           metodoPagamento: 'pix' as const,
-          tempoReservaMinutos: 15,
+          tempoReservaMinutos: 30,
         },
         clienteUser,
         repo,
@@ -2133,7 +2133,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
       expect(agConfirmado.status).toBe('confirmado');
 
       // Momento 20 minutos após a criação (ag1 expirou)
-      const dataRotina = new Date('2026-11-25T10:20:00.000Z');
+      const dataRotina = new Date('2026-11-25T10:31:00.000Z');
       const expirados = await expirarReservasTemporariasService(
         repo,
         dataRotina,

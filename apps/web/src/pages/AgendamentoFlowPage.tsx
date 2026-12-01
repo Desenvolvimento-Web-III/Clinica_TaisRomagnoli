@@ -1,9 +1,10 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import {
   avaliarBloqueioContraindicacao,
   isFichaAnamneseCompleta,
+  TEMPO_RESERVA_PIX_MINUTOS,
   type HorariosFuncionamento,
   type ResultadoAvaliacaoContraindicacao,
 } from '@clinica/shared';
@@ -18,6 +19,22 @@ import { useOptionalAuth } from '@/features/auth/auth-context';
 import { getUserDisplayName } from '@/features/auth/user-display';
 import { BookingCalendar } from '@/features/agendamentos/components/BookingCalendar';
 import { obterFichaAnamneseApi } from '@/services/anamnese-service';
+import { PixQrCode } from '@/features/agendamentos/components/PixQrCode';
+import {
+  clearPendingPixBooking,
+  readPendingPixBooking,
+  savePendingPixBooking,
+} from '@/services/pending-pix-booking';
+import {
+  consultarPixMercadoPago,
+  solicitarPixMercadoPago,
+  verificarCpfPerfilParaPix,
+  type PixPaymentData,
+} from '@/services/mercado-pago-pix-service';
+import {
+  mapBackendAgendamentoToUi,
+  solicitarAgendamentoBackend,
+} from '@/services/agendamentos-service';
 import {
   buscarHorariosFuncionamento,
   consultarHorariosDisponiveis,
@@ -34,8 +51,7 @@ const configuracaoHorariosVazia: HorariosFuncionamento = {
   })),
 };
 
-type FlowStep = 'calendario' | 'confirmacao' | 'pagamento';
-type MetodoPagamento = 'pix' | 'cartao';
+type FlowStep = 'calendario' | 'confirmacao' | 'pagamento' | 'concluido';
 
 function calcularFimHorario(inicio: string, duracaoMin: number) {
   const parts = inicio.split(':');
@@ -85,7 +101,12 @@ export function AgendamentoFlowPage() {
     key: string;
     slots: string[];
   } | null>(null);
-  const [metodoPagamento, setMetodoPagamento] = useState<MetodoPagamento>('pix');
+  const [agendamentoAguardandoPix, setAgendamentoAguardandoPix] = useState<ReturnType<
+    typeof mapBackendAgendamentoToUi
+  > | null>(null);
+  const [pixPayment, setPixPayment] = useState<PixPaymentData | null>(null);
+  const [erroPagamento, setErroPagamento] = useState<string | null>(null);
+  const [criandoPagamento, setCriandoPagamento] = useState(false);
   const [remoteAvaliacaoState, setRemoteAvaliacaoState] = useState<{
     uid: string;
     avaliacao: ResultadoAvaliacaoContraindicacao;
@@ -227,6 +248,136 @@ export function AgendamentoFlowPage() {
     month: 'short',
   });
 
+  const currentUserId = currentUser?.uid;
+  const concluirAgendamentoPix = useCallback(() => {
+    if (currentUserId) clearPendingPixBooking(sessionStorage, currentUserId);
+    setStep('concluido');
+  }, [currentUserId]);
+
+  useEffect(() => {
+    const uid = currentUserId;
+    if (!uid) return;
+    const booking = readPendingPixBooking(sessionStorage, uid);
+    if (!booking) return;
+    let ativo = true;
+    void Promise.resolve()
+      .then(() => {
+        if (!ativo) return;
+        setAgendamentoAguardandoPix(booking);
+        setStep('pagamento');
+        return consultarPixMercadoPago(booking.id);
+      })
+      .then((result) => {
+        if (!ativo || !result?.sucesso || !result.dados) return;
+        if (result.dados.status === 'expirado') {
+          clearPendingPixBooking(sessionStorage, uid);
+          setAgendamentoAguardandoPix(null);
+          setPixPayment(null);
+          setErroPagamento(
+            'O prazo de 30 minutos para o Pix terminou. Escolha novamente um horário.',
+          );
+          setStep('calendario');
+          return;
+        }
+        setPixPayment(result.dados);
+        if (result.dados.status === 'pago') concluirAgendamentoPix();
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [currentUserId, concluirAgendamentoPix]);
+
+  useEffect(() => {
+    const bookingId = agendamentoAguardandoPix?.id;
+    if (!bookingId || step !== 'pagamento' || pixPayment?.status === 'pago') return;
+    let ativo = true;
+    const timer = window.setInterval(() => {
+      void consultarPixMercadoPago(bookingId).then((result) => {
+        if (!ativo || !result.sucesso || !result.dados) return;
+        setPixPayment(result.dados);
+        if (result.dados.status === 'pago') concluirAgendamentoPix();
+        if (result.dados.status === 'expirado') {
+          if (currentUser?.uid) clearPendingPixBooking(sessionStorage, currentUser.uid);
+          setAgendamentoAguardandoPix(null);
+          setPixPayment(null);
+          setErroPagamento(
+            'O prazo de 30 minutos para o Pix terminou. Escolha novamente um horário.',
+          );
+          setStep('calendario');
+        }
+      });
+    }, 5000);
+    return () => {
+      ativo = false;
+      window.clearInterval(timer);
+    };
+  }, [
+    agendamentoAguardandoPix?.id,
+    currentUser?.uid,
+    pixPayment?.status,
+    step,
+    concluirAgendamentoPix,
+  ]);
+
+  const handleFinalizarPix = async () => {
+    if (criandoPagamento) return;
+    setErroPagamento(null);
+    const service = servicoAtual;
+    if (!service) {
+      setErroPagamento(
+        'O serviço selecionado não está mais disponível. Atualize a página e tente novamente.',
+      );
+      return;
+    }
+    if (avaliacaoContraindicacao?.bloqueado) {
+      setErroPagamento(
+        'Este atendimento exige liberação médica prévia antes de confirmar a reserva.',
+      );
+      return;
+    }
+    if (!currentUser) {
+      setErroPagamento('Entre na sua conta para continuar com o agendamento.');
+      return;
+    }
+    if (!(await verificarCpfPerfilParaPix())) {
+      setErroPagamento('Adicione um CPF válido ao seu perfil antes de gerar o Pix.');
+      return;
+    }
+    setCriandoPagamento(true);
+    try {
+      let booking = agendamentoAguardandoPix;
+      if (!booking) {
+        const bookingResult = await solicitarAgendamentoBackend({
+          servicoId: service.id,
+          servicoNome: service.name,
+          duracaoMinutos: service.durationMinutes,
+          valorTotalEmCentavos: service.priceInCents,
+          dataHoraInicio: new Date(`${dataSelecionada}T${horarioSelecionado}:00`).toISOString(),
+          metodoPagamento: 'pix',
+          profissionalId: 'prof-tais-romagnoli',
+          profissionalNome: 'Tais Romagnoli',
+          tempoReservaMinutos: TEMPO_RESERVA_PIX_MINUTOS,
+        });
+        if (!bookingResult.sucesso || !bookingResult.dados) {
+          setErroPagamento(bookingResult.erro || 'Não foi possível reservar este horário.');
+          return;
+        }
+        booking = mapBackendAgendamentoToUi(bookingResult.dados);
+        setAgendamentoAguardandoPix(booking);
+        savePendingPixBooking(sessionStorage, currentUser.uid, booking);
+      }
+      const paymentResult = await solicitarPixMercadoPago(booking.id);
+      if (!paymentResult.sucesso || !paymentResult.dados) {
+        setErroPagamento(paymentResult.erro || 'Não foi possível gerar o Pix.');
+        return;
+      }
+      setPixPayment(paymentResult.dados);
+      if (paymentResult.dados.status === 'pago') concluirAgendamentoPix();
+    } finally {
+      setCriandoPagamento(false);
+    }
+  };
+
   if (firestoreServices === null || (!configuracaoHorariosCarregada && !erroDisponibilidade)) {
     return (
       <AppShell activeTab="inicio" title="Carregando agendamento">
@@ -319,7 +470,34 @@ export function AgendamentoFlowPage() {
     );
   }
 
+  if (step === 'concluido') {
+    return (
+      <AppShell activeTab="inicio" title="Agendamento confirmado">
+        <main
+          data-testid="pagina-confirmacao-concluido"
+          className="mx-auto max-w-2xl space-y-4 rounded-3xl bg-white p-6 text-center shadow-sm"
+        >
+          <h1 className="text-2xl font-bold text-[var(--color-success-text)]">
+            Pagamento confirmado
+          </h1>
+          <p>Seu sinal foi recebido e o agendamento está confirmado.</p>
+          <Link
+            className="font-semibold text-[var(--color-brand-deep)] underline"
+            to="/agendamentos"
+          >
+            Ver meus agendamentos
+          </Link>
+        </main>
+      </AppShell>
+    );
+  }
+
   if (step === 'pagamento') {
+    const pixRequerNovoCodigo = ['recusado', 'cancelado'].includes(pixPayment?.status ?? '');
+    const pixAguardandoPagamento = Boolean(
+      pixPayment?.qrCode &&
+      !['recusado', 'cancelado', 'expirado', 'pago'].includes(pixPayment.status),
+    );
     return (
       <div className="min-h-dvh bg-[var(--color-canvas-neutral)] pb-16 text-[var(--color-text-primary)]">
         <header className="sticky top-0 z-30 bg-gradient-to-b from-[#8F75D0] to-[#7A60B8] py-4 text-white shadow-md">
@@ -366,49 +544,51 @@ export function AgendamentoFlowPage() {
             </p>
           </section>
 
-          <section className="rounded-3xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--color-brand-deep)]">
-              Forma de pagamento
-            </h2>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {(['pix', 'cartao'] as const).map((metodo) => (
-                <button
-                  key={metodo}
-                  type="button"
-                  aria-pressed={metodoPagamento === metodo}
-                  data-testid={`metodo-${metodo}-btn`}
-                  onClick={() => setMetodoPagamento(metodo)}
-                  className={`inline-flex min-h-10 items-center justify-center rounded-full px-4 text-xs font-semibold transition-all ${
-                    metodoPagamento === metodo
-                      ? 'bg-[var(--color-brand-strong)] text-white shadow-sm'
-                      : 'bg-[var(--color-brand-soft)] text-[var(--color-brand-deep)] hover:bg-[#DDD6FE]'
-                  }`}
+          {agendamentoAguardandoPix && pixPayment?.qrCode && (
+            <PixQrCode
+              valorFormatado={formatServicePrice(pixPayment.valorEmCentavos)}
+              pixPayload={pixPayment.qrCode}
+              pagamentoExpiraEm={pixPayment.expiraEm}
+            />
+          )}
+          {erroPagamento && (
+            <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
+              {erroPagamento}{' '}
+              {erroPagamento.toLowerCase().includes('cpf') && (
+                <Link
+                  className="font-semibold underline"
+                  to="/perfil"
+                  target="_blank"
+                  rel="noreferrer"
                 >
-                  {metodo === 'pix' ? 'Pix' : 'Cartão de crédito'}
-                </button>
-              ))}
-            </div>
-            <div
-              role="status"
-              data-testid="pagamento-indisponivel-aviso"
-              className="mt-5 rounded-2xl border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-4 text-sm/6 text-[var(--color-warning-text)]"
-            >
-              <p className="font-bold">Pagamento online em configuração</p>
-              <p className="mt-1">
-                A cobrança ainda não está conectada ao Mercado Pago. Nenhum pagamento ou reserva
-                será criado nesta etapa. Volte mais tarde para concluir quando a integração estiver
-                disponível.
-              </p>
-            </div>
-          </section>
-
+                  Abrir perfil
+                </Link>
+              )}
+            </p>
+          )}
+          {pixPayment && (
+            <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">
+              {pixPayment.status === 'recusado'
+                ? 'O Mercado Pago recusou o pagamento. Gere um novo código Pix ou tente novamente.'
+                : pixPayment.status === 'cancelado'
+                  ? 'Esta cobrança foi cancelada. Gere um novo código Pix para continuar.'
+                  : 'Aguardando confirmação do Mercado Pago. Esta tela consulta o status automaticamente.'}
+            </p>
+          )}
           <button
             type="button"
             data-testid="finalizar-agendamento-btn"
-            disabled
-            className="inline-flex min-h-12 w-full cursor-not-allowed items-center justify-center rounded-2xl bg-gray-400 px-6 py-3.5 text-sm font-bold text-white opacity-80"
+            disabled={criandoPagamento || pixAguardandoPagamento}
+            onClick={() => void handleFinalizarPix()}
+            className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--color-brand-strong)] px-6 py-3.5 text-sm font-bold text-white shadow-md disabled:cursor-wait disabled:opacity-70"
           >
-            Aguardando integração do pagamento
+            {criandoPagamento
+              ? 'Gerando Pix…'
+              : pixAguardandoPagamento
+                ? 'Pix gerado'
+                : pixRequerNovoCodigo
+                  ? 'Gerar novo Pix'
+                  : 'Gerar Pix e continuar'}
           </button>
           <button
             type="button"
@@ -591,7 +771,7 @@ export function AgendamentoFlowPage() {
                 <div className="flex items-center justify-between rounded-xl border border-[#DDD6FE] bg-[var(--color-brand-soft)] p-3.5">
                   <div>
                     <p className="text-xs font-bold text-[var(--color-brand-deep)]">
-                      Sinal de 30% para reserva
+                      Sinal de reserva
                     </p>
                     <p className="text-[11px] text-[var(--color-text-secondary)]">
                       Pago agora para confirmação

@@ -8,7 +8,7 @@ import { useOptionalAuth } from '@/features/auth/auth-context';
 import { getUserDisplayName, getUserInitials } from '@/features/auth/user-display';
 import { LogoutButton } from '@/features/auth/components/LogoutButton';
 import { auth, db } from '@/lib/firebase';
-import type { ContactPreferences } from '@clinica/shared';
+import { normalizarCpf, validarCpf, type ContactPreferences } from '@clinica/shared';
 import {
   consultarRecorrenciaCliente,
   type ClientRecorrenciaData,
@@ -28,9 +28,14 @@ const profileSchema = z.object({
     .string()
     .refine((value) => value === '' || /^\d{5}-?\d{3}$/.test(value), 'Informe um CEP válido.'),
   email: z.string().trim().email('Informe um e-mail válido.'),
+  cpf: z.string().superRefine((cpf, context) => {
+    if (cpf && !validarCpf(cpf)) {
+      context.addIssue({ code: 'custom', message: 'Informe um CPF válido.' });
+    }
+  }),
 });
 
-type ProfileErrors = Partial<Record<'nome' | 'telefone' | 'cep' | 'email', string>>;
+type ProfileErrors = Partial<Record<'nome' | 'telefone' | 'cep' | 'email' | 'cpf', string>>;
 
 function formatTelefone(value: string): string {
   const cleaned = value.replace(/\D/g, '').slice(0, 11);
@@ -42,6 +47,14 @@ function formatTelefone(value: string): string {
 function formatCep(value: string): string {
   const digits = value.replace(/\D/g, '').slice(0, 8);
   return digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+}
+
+function formatCpf(value: string): string {
+  const digits = normalizarCpf(value);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
 }
 
 const defaultPreferences: ContactPreferences = {
@@ -60,6 +73,7 @@ export function ClientProfilePage() {
   const [nome, setNome] = useState('');
   const [telefone, setTelefone] = useState('');
   const [cep, setCep] = useState('');
+  const [cpf, setCpf] = useState('');
   const [email, setEmail] = useState(currentUser?.email || '');
   const [preferencias, setPreferencias] = useState<ContactPreferences>(defaultPreferences);
   const [recorrencia, setRecorrencia] = useState<ClientRecorrenciaData | null>(null);
@@ -97,6 +111,7 @@ export function ClientProfilePage() {
           const data = snapshot.data();
           if (data.nome) setNome(data.nome);
           if (data.telefone) setTelefone(formatTelefone(data.telefone));
+          if (typeof data.cpf === 'string') setCpf(formatCpf(data.cpf));
           setCep(formatCep(typeof data.cep === 'string' ? data.cep : ''));
           setEmail(currentUser?.email || (typeof data.email === 'string' ? data.email : ''));
 
@@ -168,6 +183,11 @@ export function ClientProfilePage() {
     }
   };
 
+  const handleCpfChange = (e: ChangeEvent<HTMLInputElement>) => {
+    setCpf(formatCpf(e.target.value));
+    if (errors.cpf) setErrors((current) => ({ ...current, cpf: undefined }));
+  };
+
   const handleNomeChange = (e: ChangeEvent<HTMLInputElement>) => {
     setNome(e.target.value);
     if (errors.nome) {
@@ -190,7 +210,7 @@ export function ClientProfilePage() {
     setSuccessMessage(null);
     setErrorMessage(null);
 
-    const result = profileSchema.safeParse({ nome, telefone, cep, email });
+    const result = profileSchema.safeParse({ nome, telefone, cep, email, cpf: normalizarCpf(cpf) });
     if (!result.success) {
       const fieldErrors: ProfileErrors = {};
       result.error.issues.forEach((issue) => {
@@ -212,6 +232,7 @@ export function ClientProfilePage() {
       const cleanNome = nome.trim();
       const cleanTelefone = telefone.trim();
       const cleanCep = cep.trim();
+      const cleanCpf = normalizarCpf(cpf);
       const cleanEmail = email.trim().toLowerCase();
       const emailMudou = cleanEmail !== (currentUser.email || '').trim().toLowerCase();
 
@@ -234,6 +255,7 @@ export function ClientProfilePage() {
             nome: cleanNome,
             telefone: cleanTelefone,
             cep: cleanCep,
+            cpf: cleanCpf,
             preferenciasContato: preferencias,
             updatedAt: new Date().toISOString(),
           },
@@ -493,6 +515,50 @@ export function ClientProfilePage() {
                         className="mt-1.5 text-xs font-medium text-[var(--color-error-text)]"
                       >
                         {errors.telefone}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="profile-cpf"
+                      className="mb-1.5 block text-sm font-medium text-[var(--color-text-secondary)]"
+                    >
+                      CPF
+                    </label>
+                    <input
+                      id="profile-cpf"
+                      name="cpf"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={14}
+                      disabled={saving}
+                      value={cpf}
+                      onChange={handleCpfChange}
+                      placeholder="000.000.000-00"
+                      aria-invalid={Boolean(errors.cpf)}
+                      aria-describedby={errors.cpf ? 'cpf-error' : 'cpf-help'}
+                      className={`min-h-11 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[var(--color-text-primary)] transition-colors placeholder:text-[var(--color-icon-muted)] disabled:bg-[var(--color-canvas-neutral)] ${
+                        errors.cpf
+                          ? 'border-[var(--color-error-border)]'
+                          : 'border-[var(--color-border-default)] hover:border-[var(--color-brand-primary)]'
+                      }`}
+                    />
+                    {errors.cpf ? (
+                      <p
+                        id="cpf-error"
+                        role="alert"
+                        className="mt-1.5 text-xs font-medium text-[var(--color-error-text)]"
+                      >
+                        {errors.cpf}
+                      </p>
+                    ) : (
+                      <p
+                        id="cpf-help"
+                        className="mt-1.5 text-xs text-[var(--color-text-secondary)]"
+                      >
+                        Necessário para identificar o pagador ao gerar seu Pix.
                       </p>
                     )}
                   </div>
