@@ -23,6 +23,14 @@
 - A anamnese é legível somente pelo cliente proprietário e pela administradora.
 - Escritas em histórico, pagamentos e anamnese permanecem bloqueadas até a validação dos fluxos
   responsáveis por esses dados.
+- A modelagem de pagamentos para integração com a API do Mercado Pago
+  ([`MODELAGEM_PAGAMENTOS_MERCADO_PAGO.md`](MODELAGEM_PAGAMENTOS_MERCADO_PAGO.md)) mantém escrita
+  client-side estritamente bloqueada (`allow write: if false`) em `/pagamentos`,
+  `/pagamentos/{id}/transacoes`, `/creditos_sinal` e `/webhooks_pagamento`. O cliente autenticado
+  pode ler somente suas próprias cobranças em `/pagamentos` e seus próprios créditos em
+  `/creditos_sinal`; transações de conciliação do gateway, projeções administrativas
+  (`/clientes/{uid}/pagamentos`) e eventos de webhook permanecem exclusivos da administradora.
+  Credenciais (`MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET`) nunca podem ser expostas no frontend.
 - Todo caminho não autorizado explicitamente permanece `deny all`.
 - Configurações públicas do Firebase identificam o projeto, mas não substituem Security Rules.
 - A criação direta de agendamentos aceita somente solicitações pendentes, valida titular/admin,
