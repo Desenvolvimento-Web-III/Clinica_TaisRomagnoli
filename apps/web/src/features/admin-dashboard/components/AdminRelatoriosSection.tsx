@@ -23,7 +23,10 @@ const APPOINTMENT_STATUS_OPTIONS = [
 ];
 
 function mesAtual(): string {
-  return new Date().toISOString().slice(0, 7);
+  const agora = new Date();
+  const ano = agora.getFullYear();
+  const mes = String(agora.getMonth() + 1).padStart(2, '0');
+  return `${ano}-${mes}`;
 }
 
 export function AdminRelatoriosSection() {
