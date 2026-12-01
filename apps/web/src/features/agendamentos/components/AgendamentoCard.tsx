@@ -258,9 +258,19 @@ export const AgendamentoCard: React.FC<AgendamentoCardProps> = ({
               <span
                 className={`font-semibold ${agendamento.sinalPago > 0 ? 'text-[var(--color-success-text)]' : 'text-[var(--color-warning-text)]'}`}
               >
-                {agendamento.sinalPago > 0
+                {agendamento.statusPagamento === 'pago' && agendamento.sinalPago > 0
                   ? `R$ ${agendamento.sinalPago.toFixed(2).replace('.', ',')} (Pago)`
-                  : 'Pendente'}
+                  : agendamento.statusPagamento === 'isento'
+                    ? 'Isento'
+                    : agendamento.statusPagamento === 'recusado'
+                      ? 'Pagamento recusado'
+                      : agendamento.statusPagamento === 'expirado'
+                        ? 'Pagamento expirado'
+                        : agendamento.statusPagamento === 'cancelado'
+                          ? 'Pagamento cancelado'
+                          : agendamento.statusPagamento === 'estornado'
+                            ? 'Estornado'
+                            : 'Pendente'}
               </span>
             </div>
           </div>

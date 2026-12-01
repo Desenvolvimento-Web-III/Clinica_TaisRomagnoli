@@ -74,6 +74,7 @@ describe('agendamentos-service', () => {
     profissionalId: 'prof-tais-romagnoli',
     profissionalNome: 'Tais Romagnoli',
     status: 'confirmado',
+    statusPagamento: 'pago',
     metodoPagamento: 'pix',
     origem: 'app_cliente',
     sinalIsento: false,

@@ -461,6 +461,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
         clienteUser,
         repo,
       );
+      await repo.atualizar({ ...agendamento, statusPagamento: 'pago' });
 
       // Cancelamento às 09:00 (5 horas antes do horário das 14:00)
       const dataReferencia = new Date('2026-10-22T09:00:00.000Z');
@@ -494,6 +495,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
         clienteUser,
         repo,
       );
+      await repo.atualizar({ ...agendamento, statusPagamento: 'pago' });
 
       // Cancelamento às 12:30 (1h30 antes do horário das 14:00)
       const dataReferencia = new Date('2026-10-22T12:30:00.000Z');
@@ -526,6 +528,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
         clienteUser,
         repo,
       );
+      await repo.atualizar({ ...agendamento, statusPagamento: 'pago' });
 
       // Cancelamento às 11:00 (exatamente 3 horas antes)
       const dataReferencia = new Date('2026-10-22T11:00:00.000Z');
@@ -688,6 +691,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
         clienteUser,
         repo,
       );
+      await repo.atualizar({ ...agendamento, statusPagamento: 'pago' });
 
       // Cancelamento com apenas 1 hora de antecedência (tardio)
       const dataRef = new Date('2026-10-22T13:00:00.000Z');

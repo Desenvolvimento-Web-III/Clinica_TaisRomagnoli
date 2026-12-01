@@ -216,7 +216,7 @@ describe('AgendamentoFlowPage', () => {
     expect(screen.getByText('Calendário')).toBeInTheDocument();
   });
 
-  it('conclui o fluxo somente depois que o Firestore salva o agendamento', async () => {
+  it('mantém a conclusão bloqueada enquanto a integração de pagamento não está disponível', async () => {
     mockUseOptionalAuth.mockReturnValue({
       currentUser: { uid: 'cli-1', displayName: 'Mariana Souza' },
     });
@@ -226,32 +226,14 @@ describe('AgendamentoFlowPage', () => {
 
     await renderFlow('/agendar/massagem-relaxante');
 
-    // Calendário -> Confirmação
     fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
     expect(screen.getByText('Confirmação do Agendamento')).toBeInTheDocument();
-
-    // Confirmação -> Pagamento
     fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
-    expect(screen.getByRole('heading', { name: 'Pagamento' })).toBeInTheDocument();
-    expect(screen.getByTestId('pix-qrcode-container')).toBeInTheDocument();
-
-    // Pagamento -> Finalizar
-    fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
-
-    // Agendamento Concluído (fundo verde)
-    expect(await screen.findByTestId('pagina-confirmacao-concluido')).toBeInTheDocument();
-    expect(screen.getByText('Solicitação registrada!')).toBeInTheDocument();
-    expect(spySolicitar).toHaveBeenCalledWith(
-      expect.objectContaining({ servicoId: 'massagem-relaxante' }),
-    );
-    const inputEnviado = spySolicitar.mock.calls[0]?.[0];
-    expect(inputEnviado?.dataHoraInicio).toBe(new Date('2026-10-23T09:00:00').toISOString());
-
-    // Clica para ver agendamentos
-    fireEvent.click(screen.getByTestId('ver-meus-agendamentos-btn'));
-    await waitFor(() => {
-      expect(screen.getByText('Página de Meus Agendamentos')).toBeInTheDocument();
-    });
+    expect(screen.getByRole('heading', { name: 'Pagamento do sinal' })).toBeInTheDocument();
+    expect(screen.getByTestId('pagamento-indisponivel-aviso')).toBeInTheDocument();
+    expect(screen.getByTestId('finalizar-agendamento-btn')).toBeDisabled();
+    expect(spySolicitar).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('pagina-confirmacao-concluido')).not.toBeInTheDocument();
   });
 
   it('não conclui o agendamento de visitante sem salvar no backend', async () => {
@@ -264,23 +246,21 @@ describe('AgendamentoFlowPage', () => {
     expect(screen.queryByText('Solicitação registrada!')).not.toBeInTheDocument();
   });
 
-  it('permite alternar métodos de pagamento no passo de Pagamento', async () => {
+  it('exibe Pix e cartão sem exibir boleto ou dados fictícios de pagamento', async () => {
     await renderFlow('/agendar/massagem-relaxante');
 
     fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
     fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
 
-    // Alterna para Cartão
+    expect(screen.getByTestId('metodo-pix-btn')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('metodo-cartao-btn'));
-    expect(screen.getByTestId('cartao-form-container')).toBeInTheDocument();
-
-    // Alterna para Boleto
-    fireEvent.click(screen.getByTestId('metodo-boleto-btn'));
-    expect(screen.getByTestId('boleto-info-container')).toBeInTheDocument();
-    expect(screen.getByTestId('copiar-boleto-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('metodo-cartao-btn')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByTestId('boleto-info-container')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pix-qrcode-container')).not.toBeInTheDocument();
+    expect(screen.getByTestId('finalizar-agendamento-btn')).toBeDisabled();
   });
 
-  it('valida campos do cartão de crédito e aplica máscaras antes de finalizar', async () => {
+  it('não coleta dados de cartão antes da integração oficial de pagamento', async () => {
     mockUseOptionalAuth.mockReturnValue({
       currentUser: { uid: 'cli-1', displayName: 'Mariana Souza' },
     });
@@ -295,45 +275,18 @@ describe('AgendamentoFlowPage', () => {
     fireEvent.click(screen.getByTestId('metodo-cartao-btn'));
 
     // Tenta finalizar com campos vazios
-    fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
-
-    // Deve exibir mensagens de erro
-    expect(screen.getByTestId('cartao-numero-error')).toHaveTextContent(
-      'Informe o número do cartão.',
-    );
-    expect(screen.getByTestId('cartao-nome-error')).toHaveTextContent(
-      'Informe o nome impresso no cartão.',
-    );
-    expect(screen.getByTestId('cartao-validade-error')).toHaveTextContent('Informe a validade.');
-    expect(screen.getByTestId('cartao-cvv-error')).toHaveTextContent('Informe o código CVV.');
-
-    // Preenche com máscaras
-    const inputNumero = screen.getByLabelText(/Número do Cartão/i);
-    fireEvent.change(inputNumero, { target: { value: '4111222233334444' } });
-    expect(inputNumero).toHaveValue('4111 2222 3333 4444');
-    expect(screen.getByTestId('cartao-bandeira-badge')).toHaveTextContent(/visa/i);
-
-    const inputNome = screen.getByLabelText(/Nome impresso no Cartão/i);
-    fireEvent.change(inputNome, { target: { value: 'mariana souza' } });
-    expect(inputNome).toHaveValue('MARIANA SOUZA');
-
-    const inputValidade = screen.getByLabelText(/Validade/i);
-    fireEvent.change(inputValidade, { target: { value: '1230' } });
-    expect(inputValidade).toHaveValue('12/30');
-
-    const inputCvv = screen.getByLabelText(/CVV/i);
-    fireEvent.change(inputCvv, { target: { value: '123' } });
-    expect(inputCvv).toHaveValue('123');
-
-    // Finaliza com sucesso
-    fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
-    expect(await screen.findByText('Solicitação registrada!')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Número do Cartão/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/CVV/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('pagamento-indisponivel-aviso')).toBeInTheDocument();
+    expect(screen.getByTestId('finalizar-agendamento-btn')).toBeDisabled();
+    expect(agendamentosService.criarAgendamentoApi).not.toHaveBeenCalled();
   });
 
-  it('exibe aviso de liberação médica pendente na confirmação e no resumo concluído para cliente bloqueado', async () => {
+  it('exibe aviso de liberação médica e impede avançar para pagamento para cliente bloqueado', async () => {
     mockUseOptionalAuth.mockReturnValue({
       currentUser: { uid: 'cli-blocked', displayName: 'Ana Clara' },
     });
+    const criarAgendamento = vi.spyOn(agendamentosService, 'criarAgendamentoApi');
 
     vi.spyOn(anamneseService, 'obterFichaAnamneseApi').mockResolvedValue({
       sucesso: true,
@@ -350,11 +303,6 @@ describe('AgendamentoFlowPage', () => {
         liberacaoMedicaAprovada: false,
       },
     });
-    vi.spyOn(agendamentosService, 'criarAgendamentoApi').mockResolvedValue({
-      sucesso: true,
-      dados: agendamentoSalvoMock,
-    });
-
     await renderFlow('/agendar/massagem-relaxante');
 
     fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
@@ -368,16 +316,12 @@ describe('AgendamentoFlowPage', () => {
     );
 
     fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
-    fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('aviso-concluido-liberacao-medica')).toHaveTextContent(
-        /confirmação condicionada à liberação médica/i,
-      );
-    });
+    expect(screen.getByTestId('pagamento-indisponivel-aviso')).toBeInTheDocument();
+    expect(screen.getByTestId('finalizar-agendamento-btn')).toBeDisabled();
+    expect(criarAgendamento).not.toHaveBeenCalled();
   });
 
-  it('exibe erro e impede conclusão quando a gravação no Firestore falha', async () => {
+  it('não tenta gravar o agendamento enquanto o pagamento estiver indisponível', async () => {
     mockUseOptionalAuth.mockReturnValue({
       currentUser: { uid: 'cli-1', displayName: 'Mariana' },
     });
@@ -391,19 +335,15 @@ describe('AgendamentoFlowPage', () => {
         updatedAt: '2026-10-10T10:00:00.000Z',
       },
     });
-    vi.spyOn(agendamentosService, 'criarAgendamentoApi').mockResolvedValue({
-      sucesso: false,
-      erro: 'O Firebase recusou a gravação.',
-    });
+    const criarAgendamento = vi.spyOn(agendamentosService, 'criarAgendamentoApi');
 
     await renderFlow('/agendar/massagem-relaxante');
 
     fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
     fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
-    fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
-
-    const erro = await screen.findByTestId('erro-finalizar-agendamento');
-    expect(erro).toHaveTextContent('O Firebase recusou a gravação.');
+    expect(screen.getByTestId('pagamento-indisponivel-aviso')).toBeInTheDocument();
+    expect(screen.getByTestId('finalizar-agendamento-btn')).toBeDisabled();
+    expect(criarAgendamento).not.toHaveBeenCalled();
     expect(screen.queryByText('Solicitação registrada!')).not.toBeInTheDocument();
   });
 
@@ -492,7 +432,7 @@ describe('AgendamentoFlowPage', () => {
     });
   });
 
-  it('bloqueia os horários ocupados pelo agendamento concluído respeitando duração + 30 min de intervalo', async () => {
+  it('não registra uma solicitação sem pagamento e mantém o fluxo bloqueado', async () => {
     mockUseOptionalAuth.mockReturnValue({
       currentUser: { uid: 'cli-1', displayName: 'Mariana Souza' },
     });
@@ -513,31 +453,9 @@ describe('AgendamentoFlowPage', () => {
     fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
     fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
 
-    expect(await screen.findByText('Solicitação registrada!')).toBeInTheDocument();
+    expect(screen.getByTestId('pagamento-indisponivel-aviso')).toBeInTheDocument();
+    expect(screen.getByTestId('finalizar-agendamento-btn')).toBeDisabled();
+    expect(agendamentosService.criarAgendamentoApi).not.toHaveBeenCalled();
     unmount();
-
-    vi.spyOn(horariosService, 'consultarHorariosDisponiveis').mockResolvedValue([
-      '10:30',
-      '11:00',
-      '11:30',
-      '14:00',
-      '14:30',
-      '15:00',
-      '15:30',
-      '16:00',
-      '16:30',
-      '17:00',
-    ]);
-    await renderFlow('/agendar/massagem-relaxante');
-    fireEvent.click(screen.getByTestId('dia-disponivel-2026-10-23'));
-
-    expect(screen.queryByTestId('slot-hora-08:00')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('slot-hora-08:30')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('slot-hora-09:00')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('slot-hora-09:30')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('slot-hora-10:00')).not.toBeInTheDocument();
-
-    expect(screen.getByTestId('slot-hora-10:30')).toBeInTheDocument();
-    expect(screen.getByTestId('slot-hora-11:00')).toBeInTheDocument();
   });
 });

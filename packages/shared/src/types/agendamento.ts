@@ -30,6 +30,9 @@ export interface Agendamento {
   profissionalId: string;
   profissionalNome: string;
   status: StatusAgendamento;
+  /** Estado confirmado pelo backend/provedor; não deve ser inferido do status do agendamento. */
+  statusPagamento?: 'pendente' | 'pago' | 'recusado' | 'cancelado' | 'estornado' | 'expirado';
+  valorSinalPagoEmCentavos?: number;
   metodoPagamento: MetodoPagamento;
   origem: OrigemAgendamento;
   sinalIsento: boolean;

@@ -176,6 +176,8 @@ export async function solicitarNovoAgendamento(
   const clienteTelefoneAlvo = perfilCliente?.telefone || user.telefone;
 
   let percentualSinal = 30;
+  let valorTotalServicoEmCentavos = parsed.valorTotalEmCentavos;
+  let servicoNomeFinal = parsed.servicoNome;
   let profissionalNomeFinal = parsed.profissionalNome;
 
   // 0. Validação de Profissional Ativo e Habilitado (se repositório fornecido)
@@ -212,6 +214,8 @@ export async function solicitarNovoAgendamento(
     if (!servico) {
       throw new AgendamentoBusinessError('Procedimento selecionado não encontrado.', 404);
     }
+    valorTotalServicoEmCentavos = servico.precoEmCentavos;
+    servicoNomeFinal = servico.nome;
     if (servico.precoEmCentavos > 0)
       percentualSinal = (servico.sinalEmCentavos * 100) / servico.precoEmCentavos;
     if (!servico.ativo) {
@@ -317,7 +321,7 @@ export async function solicitarNovoAgendamento(
   }
 
   const valores = calcularValoresAgendamento(
-    parsed.valorTotalEmCentavos,
+    valorTotalServicoEmCentavos,
     percentualSinal,
     isencaoSinal,
   );
@@ -336,7 +340,7 @@ export async function solicitarNovoAgendamento(
     ...(clienteEmailAlvo ? { clienteEmail: clienteEmailAlvo } : {}),
     ...(clienteTelefoneAlvo ? { clienteTelefone: clienteTelefoneAlvo } : {}),
     servicoId: parsed.servicoId,
-    servicoNome: parsed.servicoNome,
+    servicoNome: servicoNomeFinal,
     duracaoMinutos: parsed.duracaoMinutos,
     valorTotalEmCentavos: valores.valorTotalEmCentavos,
     valorSinalEmCentavos: valores.valorSinalEmCentavos,
@@ -626,16 +630,17 @@ export async function cancelarAgendamentoExistente(
     3,
     dataReferencia,
   );
+  const sinalFoiPago = agendamento.statusPagamento === 'pago' && !agendamento.sinalIsento;
 
   const atualizado: Agendamento = {
     ...agendamento,
     status: 'cancelado',
     canceladoEm: dataReferencia.toISOString(),
     motivoCancelamento: parsed.motivo || 'Cancelado pelo cliente',
-    sinalRetido: antecedencia.sinalRetido,
+    sinalRetido: sinalFoiPago && antecedencia.sinalRetido,
     classificacaoCancelamento: antecedencia.classificacao,
     tipoCancelamento: antecedencia.classificacao,
-    sinalDisponivelReagendamento: antecedencia.sinalDisponivelReagendamento,
+    sinalDisponivelReagendamento: sinalFoiPago && antecedencia.sinalDisponivelReagendamento,
     antecedenciaCancelamentoHoras: antecedencia.horasRestantes,
     updatedAt: dataReferencia.toISOString(),
   };
