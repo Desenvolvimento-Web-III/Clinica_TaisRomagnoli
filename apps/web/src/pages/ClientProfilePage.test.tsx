@@ -248,11 +248,9 @@ describe('ClientProfilePage', () => {
         'maria.nova@exemplo.com',
       );
     });
-    expect(setDoc).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ cep: '01310-100' }),
-      { merge: true },
-    );
+    expect(setDoc).toHaveBeenCalledWith(undefined, expect.objectContaining({ cep: '01310-100' }), {
+      merge: true,
+    });
     expect(setDoc.mock.calls.at(-1)?.[1]).not.toHaveProperty('email');
     expect(
       await screen.findByText(/confirme a troca pelo link enviado ao novo e-mail/i),
