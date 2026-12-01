@@ -1,6 +1,7 @@
 import type { PainelIndicadores } from '@clinica/shared';
 import { painelIndicadoresSchema } from '@clinica/shared';
-import { getAuthToken, getFunctionsBaseUrl } from './agendamentos-service';
+import { environment } from '@/config/env';
+import { getAuthToken } from './agendamentos-service';
 
 export interface ConsultarIndicadoresOptions {
   dataReferencia?: string;
@@ -9,7 +10,7 @@ export interface ConsultarIndicadoresOptions {
 }
 
 /**
- * Consulta os 8 indicadores consolidados da clínica no backend (Cloud Function),
+ * Consulta os 8 indicadores consolidados da clínica na API do Coolify,
  * com validação de token administrativo. Sem dados reais, retorna null.
  */
 export async function consultarPainelIndicadoresAdmin(
@@ -20,13 +21,15 @@ export async function consultarPainelIndicadoresAdmin(
     if (!authToken) {
       return null;
     }
+    const apiBaseUrl = environment.availabilityApiBaseUrl;
+    if (!apiBaseUrl) return null;
 
     const queryParams = new URLSearchParams();
     if (options.dataReferencia) queryParams.set('dataReferencia', options.dataReferencia);
     if (options.mesReferencia) queryParams.set('mesReferencia', options.mesReferencia);
 
     const queryStr = queryParams.toString() ? `?${queryParams.toString()}` : '';
-    const url = `${getFunctionsBaseUrl()}/obterPainelIndicadoresAdmin${queryStr}`;
+    const url = `${apiBaseUrl}/obterPainelIndicadoresAdmin${queryStr}`;
 
     const response = await fetch(url, {
       method: 'GET',

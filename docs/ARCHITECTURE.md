@@ -3,15 +3,15 @@
 ## Visão geral
 
 O frontend é uma SPA React mobile-first, distribuível como PWA pelo Vite. Firebase fornece
-Authentication, Firestore e Storage. A API HTTP de disponibilidade roda como serviço Node separado no
-Coolify para que o cálculo não dependa da implantação de Cloud Functions. A execução local usa o
+Authentication, Firestore e Storage. A API HTTP roda como serviço Node separado no Coolify para que
+as operações do painel não dependam da implantação de Cloud Functions. A execução local usa o
 projeto fictício `demo-clinica-local` e o Emulator Suite.
 
 O código do frontend será organizado por `features` conforme o produto crescer. Elementos realmente
 genéricos ficam em `components/ui`, enquanto acesso ao Firebase fica em `lib/firebase`. Cloud
 Functions permanecem para operações ainda não migradas. A API HTTP no Coolify atende a consulta de
-disponibilidade, o salvamento da anamnese, o cancelamento de agendamentos e a atualização
-administrativa do status do agendamento.
+disponibilidade, o salvamento da anamnese, o cancelamento de agendamentos, a atualização
+administrativa do status e a consulta autenticada dos indicadores.
 Contratos puros comuns ao frontend e backend ficam em `@clinica/shared`; componentes React, Firebase
 e infraestrutura não.
 

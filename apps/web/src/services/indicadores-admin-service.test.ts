@@ -3,7 +3,11 @@ import { consultarPainelIndicadoresAdmin } from './indicadores-admin-service';
 import { indicatorsFixture } from '@/test/fixtures';
 
 vi.mock('@/config/env', () => ({
-  environment: { firebase: { projectId: 'demo-clinica-tests' }, useFirebaseEmulators: true },
+  environment: {
+    firebase: { projectId: 'demo-clinica-tests' },
+    useFirebaseEmulators: true,
+    availabilityApiBaseUrl: 'https://api.clinica.test',
+  },
 }));
 
 vi.mock('@/lib/firebase', () => ({ auth: null, db: null }));
@@ -18,7 +22,7 @@ describe('indicadores-admin-service', () => {
     expect(painel).toBeNull();
   });
 
-  it('retorna dados da Cloud Function quando requisição tem sucesso', async () => {
+  it('consulta os indicadores pela API do Coolify com token e filtros', async () => {
     const mockPainelBackend = {
       ...indicatorsFixture,
       dataReferencia: '2026-11-16',
@@ -50,6 +54,13 @@ describe('indicadores-admin-service', () => {
 
     expect(resultado?.indicadores.agendamentosDoDia.total).toBe(10);
     expect(resultado?.indicadores.agendamentosDoDia.concluidos).toBe(8);
+    expect(global.fetch).toHaveBeenCalledWith(
+      'https://api.clinica.test/obterPainelIndicadoresAdmin?dataReferencia=2026-11-16',
+      expect.objectContaining({
+        method: 'GET',
+        headers: { Authorization: 'Bearer fake-admin-token' },
+      }),
+    );
   });
 
   it('retorna fallback seguro quando a requisição falha com status de erro', async () => {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CONFIGURACAO_HORARIOS_PADRAO } from '@clinica/shared';
 import type { AddressInfo } from 'node:net';
 import type { Firestore } from 'firebase-admin/firestore';
 import type { DecodedIdToken } from 'firebase-admin/auth';
@@ -99,7 +100,53 @@ describe('Coolify API de disponibilidade', () => {
     expect(response.status).toBe(204);
     expect(response.headers.get('access-control-allow-origin')).toBe(ALLOWED_ORIGIN);
     expect(response.headers.get('access-control-allow-methods')).toContain('POST');
+    expect(response.headers.get('access-control-allow-methods')).toContain('GET');
     expect(response.headers.get('access-control-allow-headers')).toContain('Authorization');
+  });
+
+  it('consulta indicadores pela rota Coolify para uma administradora e encaminha os filtros', async () => {
+    const painel = { dataReferencia: '2026-11-16' };
+    const getAdminPanelIndicators = vi.fn().mockResolvedValue(painel);
+    const getClinicSchedule = vi.fn().mockResolvedValue(CONFIGURACAO_HORARIOS_PADRAO);
+    const baseUrl = await startServer({ getAdminPanelIndicators, getClinicSchedule });
+
+    const response = await fetch(
+      `${baseUrl}/obterPainelIndicadoresAdmin?dataReferencia=2026-11-16&mesReferencia=2026-11&criterioMinimoRecorrencia=3`,
+      {
+        headers: {
+          Origin: ALLOWED_ORIGIN,
+          Authorization: 'Bearer admin-token',
+        },
+      },
+    );
+    const body = (await response.json()) as { sucesso: boolean; dados: typeof painel };
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({ sucesso: true, dados: painel });
+    expect(getAdminPanelIndicators).toHaveBeenCalledWith(
+      fakeFirestore,
+      expect.objectContaining({
+        dataReferencia: '2026-11-16',
+        mesReferencia: '2026-11',
+        criterioMinimoRecorrencia: 3,
+        configuracaoHorarios: CONFIGURACAO_HORARIOS_PADRAO,
+      }),
+    );
+  });
+
+  it('nega acesso aos indicadores para usuários sem permissão administrativa', async () => {
+    const getAdminPanelIndicators = vi.fn();
+    const baseUrl = await startServer({
+      authVerifier: verifierFor({ role: 'client', admin: false }),
+      getAdminPanelIndicators,
+    });
+
+    const response = await fetch(`${baseUrl}/obterPainelIndicadoresAdmin`, {
+      headers: { Authorization: 'Bearer cliente-token' },
+    });
+
+    expect(response.status).toBe(403);
+    expect(getAdminPanelIndicators).not.toHaveBeenCalled();
   });
 
   it('nega clientes e não chama o serviço de atualização', async () => {
