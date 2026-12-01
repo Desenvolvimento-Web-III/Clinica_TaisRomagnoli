@@ -32,10 +32,10 @@ O endpoint público de saúde é `GET /health`. O frontend recebe somente a URL 
 1. No Mercado Pago Developers, crie/seleciona uma aplicação de teste e use o Access Token de teste.
 2. Cadastre a URL pública da API como URL de notificações para eventos de pagamento e copie o segredo de assinatura gerado pelo Mercado Pago para `MERCADO_PAGO_WEBHOOK_SECRET`.
 3. Cadastre o serviço `apps/payments-api` como recurso separado no Coolify, usando o repositório e branch de desenvolvimento. Selecione **Dockerfile**, contexto na raiz `/` e arquivo `Dockerfile`.
-4. Configure a porta interna `8081`, publique um domínio HTTPS próprio, como `api.clinica.kndevs.tech`, e preencha `MERCADO_PAGO_WEBHOOK_URL` com esse domínio.
-5. Crie no DNS da Hostinger o registro A `api` apontando ao IP público do mesmo VPS, se esse subdomínio ainda não existir.
-6. Configure as variáveis privadas acima no Coolify e faça o primeiro deploy manual. Verifique `https://api.clinica.kndevs.tech/health`.
-7. No recurso do frontend, defina `VITE_PAYMENTS_API_URL=https://api.clinica.kndevs.tech` como variável disponível no build e redeploye o frontend.
+4. Configure a porta interna `8081` e o domínio HTTPS `apipagamento.kndevs.tech` no Coolify.
+5. Na Hostinger, confirme que o registro DNS `apipagamento` aponta para o IP público do VPS.
+6. Configure as variáveis privadas acima no Coolify, incluindo `MERCADO_PAGO_WEBHOOK_URL=https://apipagamento.kndevs.tech/api/webhooks/mercadopago`, e faça o primeiro deploy manual. Verifique `https://apipagamento.kndevs.tech/health`.
+7. No recurso do frontend, defina `VITE_PAYMENTS_API_URL=https://apipagamento.kndevs.tech` como variável disponível no build e redeploye o frontend.
 8. Faça uma cobrança pequena com conta/credenciais de teste e confirme: código copia e cola exibido, documento criado em `/pagamentos`, webhook recebido e status atualizado após a consulta do provedor.
 
 Não publique credenciais de produção até concluir o teste ponta a ponta. O deploy não é executado automaticamente por esta alteração.

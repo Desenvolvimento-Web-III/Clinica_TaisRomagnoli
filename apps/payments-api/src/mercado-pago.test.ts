@@ -16,7 +16,7 @@ describe('Mercado Pago Pix helpers', () => {
     payerCpf: '123.456.789-09',
     expiresAt: new Date('2026-11-27T15:00:00.000Z'),
     idempotencyKey: 'idempotency-123',
-    webhookUrl: 'https://api.clinica.kndevs.tech/api/webhooks/mercadopago',
+    webhookUrl: 'https://apipagamento.kndevs.tech/api/webhooks/mercadopago',
   };
 
   it('constrói cobrança Pix com valor em reais, referência e vencimento', () => {

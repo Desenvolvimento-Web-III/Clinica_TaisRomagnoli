@@ -7,4 +7,5 @@ coverage
 playwright-report
 test-results
 .firebase
+.worktrees
 package-lock.json
