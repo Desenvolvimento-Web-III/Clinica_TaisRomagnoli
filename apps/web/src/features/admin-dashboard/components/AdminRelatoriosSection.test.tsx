@@ -58,7 +58,7 @@ describe('AdminRelatoriosSection', () => {
       target: { value: 'Massagem' },
     });
 
-    expect(screen.getByText('10/11/2026')).toBeInTheDocument();
+    expect(await screen.findByText('10/11/2026')).toBeInTheDocument();
     expect(screen.queryByText('03/11/2026')).not.toBeInTheDocument();
     expect(screen.getByText('1 registro(s)')).toBeInTheDocument();
     expect(consultarMock).toHaveBeenCalledWith(expect.objectContaining({ categoria: 'agenda' }));

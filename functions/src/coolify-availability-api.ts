@@ -41,6 +41,10 @@ import {
   consultarGradeHorariosDisponiveis,
   HorariosBusinessError,
 } from './modules/horarios/horarios-service.js';
+import {
+  calcularOitoIndicadoresPainel,
+  type ParametrosCalculoIndicadores,
+} from './modules/indicadores/indicadores-service.js';
 
 interface ServiceAccountJson {
   project_id?: unknown;
@@ -133,6 +137,11 @@ interface CoolifyApiDependencies {
   authVerifier: AuthTokenVerifier;
   cancelAppointment: typeof cancelarAgendamentoService;
   updateAppointmentStatus: typeof atualizarStatusAgendamentoService;
+  getClinicSchedule: (firestore: Firestore) => ReturnType<typeof obterHorarios>;
+  getAdminPanelIndicators: (
+    firestore: Firestore,
+    params: ParametrosCalculoIndicadores,
+  ) => ReturnType<typeof calcularOitoIndicadoresPainel>;
   writeAudit: (input: AuditInput) => Promise<unknown>;
 }
 
@@ -144,6 +153,16 @@ export function createCoolifyApi(
   const cancelAppointment = overrides.cancelAppointment ?? cancelarAgendamentoService;
   const updateAppointmentStatus =
     overrides.updateAppointmentStatus ?? atualizarStatusAgendamentoService;
+  const getClinicSchedule = overrides.getClinicSchedule ?? obterHorarios;
+  const getAdminPanelIndicators =
+    overrides.getAdminPanelIndicators ??
+    ((db: Firestore, params: ParametrosCalculoIndicadores) =>
+      calcularOitoIndicadoresPainel(
+        new FirestoreAgendamentosRepository(db),
+        new FirestoreClientesRepository(db),
+        new FirestoreServicosRepository(db),
+        params,
+      ));
   const writeAudit =
     overrides.writeAudit ??
     ((input: AuditInput) => registrarAuditoria(input, new FirestoreAuditoriaRepository()));
@@ -483,6 +502,43 @@ export function createCoolifyApi(
     if (url.pathname === '/atualizarStatusAgendamento' && request.method !== 'POST') {
       response.setHeader('Allow', 'POST, OPTIONS');
       sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
+      return;
+    }
+
+    if (url.pathname === '/obterPainelIndicadoresAdmin') {
+      if (request.method !== 'GET') {
+        response.setHeader('Allow', 'GET, OPTIONS');
+        sendJson(response, 405, { error: 'Método não permitido. Use GET.' });
+        return;
+      }
+
+      try {
+        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        exigirAdministrador(user);
+
+        const criterioMinimoRaw = url.searchParams.get('criterioMinimoRecorrencia');
+        const criterioMinimoParsed = criterioMinimoRaw
+          ? Number.parseInt(criterioMinimoRaw, 10)
+          : undefined;
+        const params: ParametrosCalculoIndicadores = {
+          dataReferencia: url.searchParams.get('dataReferencia') ?? undefined,
+          mesReferencia: url.searchParams.get('mesReferencia') ?? undefined,
+          criterioMinimoRecorrencia:
+            criterioMinimoParsed !== undefined && !Number.isNaN(criterioMinimoParsed)
+              ? criterioMinimoParsed
+              : undefined,
+          configuracaoHorarios: await getClinicSchedule(firestore),
+        };
+        const painel = await getAdminPanelIndicators(firestore, params);
+        sendJson(response, 200, { sucesso: true, dados: painel });
+      } catch (error) {
+        if (error instanceof AuthError || error instanceof HorariosBusinessError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        console.error('Erro ao calcular indicadores administrativos no serviço Coolify:', error);
+        sendJson(response, 500, { error: 'Erro interno ao calcular indicadores administrativos.' });
+      }
       return;
     }
 

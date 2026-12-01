@@ -80,7 +80,8 @@ horários fixos e configuração da clínica. Para publicar no Coolify:
 Rotas: `GET /health` verifica a aplicação;
 `GET /obterHorariosDisponiveis?data=AAAA-MM-DD&servicoId=...` consulta a disponibilidade; e
 `POST /salvarFichaAnamnese` salva uma ficha após validar o token Firebase e os dados recebidos;
-`POST /cancelarAgendamento` cancela um agendamento autenticado após validar as regras do domínio.
+`POST /cancelarAgendamento` cancela um agendamento autenticado após validar as regras do domínio; e
+`GET /obterPainelIndicadoresAdmin` consulta os indicadores com token da administradora.
 Não use a credencial de uma conta pessoal nem exponha a chave em variáveis `VITE_*`.
 
 Para execução local com Firestore Emulator, defina `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080` e
