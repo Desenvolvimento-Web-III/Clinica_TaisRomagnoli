@@ -183,7 +183,7 @@ describe('Endpoints HTTP de Pagamento e Cobrança do Sinal de 30%', () => {
         headers: { authorization: 'Bearer token-valido' },
         body: {
           servicoId: 'massagem-terapeutica',
-          metodoPagamento: 'pix',
+          metodoPagamento: 'boleto',
         },
       });
       const res = createMockResponse();
@@ -202,7 +202,7 @@ describe('Endpoints HTTP de Pagamento e Cobrança do Sinal de 30%', () => {
       expect(dados['percentualSinal']).toBe(30);
       expect(dados['valorSinalEmCentavos']).toBe(6000); // R$ 60,00 (30%)
       expect(dados['saldoRestanteEmCentavos']).toBe(14000); // R$ 140,00
-      expect(dados['metodoPagamento']).toBe('pix');
+      expect(dados['metodoPagamento']).toBe('boleto');
       expect(dados['status']).toBe('pendente');
     });
 
@@ -226,6 +226,21 @@ describe('Endpoints HTTP de Pagamento e Cobrança do Sinal de 30%', () => {
 
       expect(res.statusCode).toBe(404);
       expect(res.body?.error).toContain('não encontrado');
+    });
+
+    it('recusa Pix simulado e direciona para o checkout Mercado Pago (410)', async () => {
+      mockVerifyIdToken.mockResolvedValueOnce({ uid: 'cliente-mariana-10', name: 'Mariana Silva' });
+      const req = createMockRequest({
+        method: 'POST',
+        headers: { authorization: 'Bearer token-valido' },
+        body: { servicoId: 'massagem-terapeutica', metodoPagamento: 'pix' },
+      });
+      const res = createMockResponse();
+
+      await (gerarCobrancaSinal as unknown as HttpHandler)(req, res);
+
+      expect(res.statusCode).toBe(410);
+      expect(res.body?.error).toContain('API do Mercado Pago');
     });
 
     it('retorna 403 se cliente comum tentar gerar cobrança para outro cliente', async () => {
@@ -286,7 +301,7 @@ describe('Endpoints HTTP de Pagamento e Cobrança do Sinal de 30%', () => {
       const reqGerar = createMockRequest({
         method: 'POST',
         headers: { authorization: 'Bearer token-valido' },
-        body: { servicoId: 'massagem-terapeutica', metodoPagamento: 'pix' },
+        body: { servicoId: 'massagem-terapeutica', metodoPagamento: 'boleto' },
       });
       const resGerar = createMockResponse();
       await (gerarCobrancaSinal as unknown as HttpHandler)(reqGerar, resGerar);
@@ -325,7 +340,7 @@ describe('Endpoints HTTP de Pagamento e Cobrança do Sinal de 30%', () => {
       const reqGerar = createMockRequest({
         method: 'POST',
         headers: { authorization: 'Bearer token-valido' },
-        body: { servicoId: 'massagem-terapeutica', metodoPagamento: 'pix' },
+        body: { servicoId: 'massagem-terapeutica', metodoPagamento: 'boleto' },
       });
       const resGerar = createMockResponse();
       await (gerarCobrancaSinal as unknown as HttpHandler)(reqGerar, resGerar);
@@ -355,7 +370,7 @@ describe('Endpoints HTTP de Pagamento e Cobrança do Sinal de 30%', () => {
       const reqGerar = createMockRequest({
         method: 'POST',
         headers: { authorization: 'Bearer token-valido' },
-        body: { servicoId: 'massagem-terapeutica', metodoPagamento: 'pix' },
+        body: { servicoId: 'massagem-terapeutica', metodoPagamento: 'boleto' },
       });
       const resGerar = createMockResponse();
       await (gerarCobrancaSinal as unknown as HttpHandler)(reqGerar, resGerar);

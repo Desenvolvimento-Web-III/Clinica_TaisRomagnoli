@@ -60,45 +60,19 @@ describe('Serviço de Pagamento do Sinal de 30% (pagamentos-service)', () => {
   });
 
   describe('gerarCobrancaSinalService', () => {
-    it('gera cobrança do sinal de exatamente 30% com base no valor do serviço cadastrado', async () => {
+    it('recusa a cobrança Pix simulada e exige o checkout Mercado Pago', async () => {
       const input = {
         servicoId: 'massagem-relaxante',
         metodoPagamento: 'pix' as const,
       };
 
-      const cobranca = await gerarCobrancaSinalService(
-        input,
-        mockClienteUser,
-        pagamentosRepo,
-        servicosRepo,
-        agendamentosRepo,
-        auditoriaRepo,
-      );
-
-      expect(cobranca.id).toBeDefined();
-      expect(cobranca.clienteId).toBe('cliente-mariana-1');
-      expect(cobranca.clienteNome).toBe('Mariana Souza');
-      expect(cobranca.servicoId).toBe('massagem-relaxante');
-      expect(cobranca.servicoNome).toBe('Massagem Relaxante');
-      expect(cobranca.valorTotalEmCentavos).toBe(18000); // R$ 180,00
-      expect(cobranca.percentualSinal).toBe(30);
-      expect(cobranca.valorSinalEmCentavos).toBe(5400); // 30% = R$ 54,00
-      expect(cobranca.saldoRestanteEmCentavos).toBe(12600); // 70% = R$ 126,00
-      expect(cobranca.metodoPagamento).toBe('pix');
-      expect(cobranca.status).toBe('pendente');
-      expect(cobranca.dadosCobranca.metodo).toBe('pix');
-      expect(cobranca.dadosCobranca.chavePix).toBe('financeiro@clinicataisromagnoli.com.br');
-      expect(cobranca.dadosCobranca.codigoPixCopiaECola).toContain('BR.GOV.BCB.PIX');
-
-      // Verifica persistência no repositório
-      const salvo = await pagamentosRepo.buscarPorId(cobranca.id);
-      expect(salvo).toEqual(cobranca);
-
-      // Verifica auditoria
-      const logs = await auditoriaRepo.listar({ acao: 'pagamento.cobranca_gerada' });
-      expect(logs).toHaveLength(1);
-      expect(logs[0]?.recursoId).toBe(cobranca.id);
-      expect(logs[0]?.dadosAfetados?.['valorSinalEmCentavos']).toBe(5400);
+      await expect(
+        gerarCobrancaSinalService(input, mockClienteUser, pagamentosRepo, servicosRepo),
+      ).rejects.toMatchObject({
+        name: 'PagamentoBusinessError',
+        statusCode: 410,
+        message: expect.stringContaining('API do Mercado Pago'),
+      });
     });
 
     it('gera cobrança para boleto bancário com linha digitável e instruções', async () => {
@@ -144,7 +118,7 @@ describe('Serviço de Pagamento do Sinal de 30% (pagamentos-service)', () => {
         clienteId: 'cliente-joao-2',
         clienteNome: 'João Pedro',
         clienteEmail: 'joao@exemplo.com',
-        metodoPagamento: 'pix' as const,
+        metodoPagamento: 'boleto' as const,
       };
 
       const cobranca = await gerarCobrancaSinalService(
@@ -208,7 +182,7 @@ describe('Serviço de Pagamento do Sinal de 30% (pagamentos-service)', () => {
   describe('obterCobrancaSinalService', () => {
     it('permite que o cliente titular consulte sua própria cobrança', async () => {
       const cobranca = await gerarCobrancaSinalService(
-        { servicoId: 'massagem-relaxante', metodoPagamento: 'pix' as const },
+        { servicoId: 'massagem-relaxante', metodoPagamento: 'boleto' as const },
         mockClienteUser,
         pagamentosRepo,
         servicosRepo,
@@ -224,7 +198,7 @@ describe('Serviço de Pagamento do Sinal de 30% (pagamentos-service)', () => {
 
     it('permite que a administradora consulte qualquer cobrança', async () => {
       const cobranca = await gerarCobrancaSinalService(
-        { servicoId: 'massagem-relaxante', metodoPagamento: 'pix' as const },
+        { servicoId: 'massagem-relaxante', metodoPagamento: 'boleto' as const },
         mockClienteUser,
         pagamentosRepo,
         servicosRepo,
@@ -240,7 +214,7 @@ describe('Serviço de Pagamento do Sinal de 30% (pagamentos-service)', () => {
 
     it('bloqueia acesso quando outro cliente tenta consultar cobrança alheia (HTTP 403)', async () => {
       const cobranca = await gerarCobrancaSinalService(
-        { servicoId: 'massagem-relaxante', metodoPagamento: 'pix' as const },
+        { servicoId: 'massagem-relaxante', metodoPagamento: 'boleto' as const },
         mockClienteUser,
         pagamentosRepo,
         servicosRepo,
@@ -261,7 +235,7 @@ describe('Serviço de Pagamento do Sinal de 30% (pagamentos-service)', () => {
   describe('listarPagamentosClienteService', () => {
     it('lista todos os pagamentos e cobranças de um cliente', async () => {
       await gerarCobrancaSinalService(
-        { servicoId: 'massagem-relaxante', metodoPagamento: 'pix' as const },
+        { servicoId: 'massagem-relaxante', metodoPagamento: 'boleto' as const },
         mockClienteUser,
         pagamentosRepo,
         servicosRepo,
@@ -310,7 +284,7 @@ describe('Serviço de Pagamento do Sinal de 30% (pagamentos-service)', () => {
         {
           servicoId: 'massagem-relaxante',
           agendamentoId: 'ag-teste-1',
-          metodoPagamento: 'pix' as const,
+          metodoPagamento: 'boleto' as const,
         },
         mockClienteUser,
         pagamentosRepo,
@@ -324,7 +298,7 @@ describe('Serviço de Pagamento do Sinal de 30% (pagamentos-service)', () => {
       const confirmada = await confirmarPagamentoSinalService(
         {
           cobrancaId: cobranca.id,
-          observacoes: 'Comprovante Pix recebido e conferido.',
+          observacoes: 'Comprovante recebido e conferido.',
         },
         mockAdminUser,
         pagamentosRepo,

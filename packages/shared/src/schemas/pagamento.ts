@@ -63,7 +63,7 @@ export const dadosCobrancaSchema = z.object({
 export type DadosCobranca = z.infer<typeof dadosCobrancaSchema>;
 
 /**
- * Gera dados simulados de cobrança (Pix copia e cola, boleto ou cartão)
+ * Gera dados simulados de cobrança (boleto ou cartão)
  * sem necessidade de integração bancária real externa, respeitando as regras do projeto.
  */
 export function gerarDadosCobrancaSinal(params: {
@@ -75,15 +75,9 @@ export function gerarDadosCobrancaSinal(params: {
   const valorReais = (params.valorSinalEmCentavos / 100).toFixed(2);
 
   if (params.metodoPagamento === 'pix') {
-    const chavePix = 'financeiro@clinicataisromagnoli.com.br';
-    const codigoPixCopiaECola = `00020126580014BR.GOV.BCB.PIX0136${chavePix}520400005303986540${valorReais.replace('.', '')}5802BR5922Clinica Tais Romagnoli6009Sao Paulo62200516${params.cobrancaId.substring(0, 16)}6304`;
-
-    return {
-      metodo: 'pix',
-      chavePix,
-      codigoPixCopiaECola,
-      instrucoes: `Efetue o pagamento do sinal de 30% (R$ ${valorReais.replace('.', ',')}) via Pix para confirmar a reserva de ${params.servicoNome}.`,
-    };
+    throw new Error(
+      'Pix deve ser gerado pela API do Mercado Pago; este gerador simulado não é válido.',
+    );
   }
 
   if (params.metodoPagamento === 'boleto') {

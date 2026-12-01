@@ -12,6 +12,8 @@
 
 O código copia e cola emitido é uma cobrança Pix dinâmica e individual para aquele agendamento. Não é a chave Pix aleatória permanente da clínica: o Mercado Pago gera o código da cobrança, e o valor é direcionado à conta vinculada ao Access Token configurado na API. Para creditar a conta Mercado Pago da clínica no CNPJ, use o Access Token dessa própria conta. O perfil do cliente armazena o CPF validado e a tela de agendamento não pede esse dado. Nesta entrega, o pagamento está limitado a Pix; cartão e boleto não são apresentados como opções ativas.
 
+A geração Pix simulada das antigas Cloud Functions foi desativada para evitar exibir códigos copia e cola inválidos. O checkout deve usar a API `apps/payments-api`, que confere o CRC do código antes de devolvê-lo ao frontend.
+
 ## Variáveis privadas da API
 
 Configure no recurso Coolify que executa o Dockerfile na raiz do repositório:
