@@ -36,7 +36,10 @@ const CONFIGURACAO_HORARIOS_TESTE = {
     dia.dia === 4
       ? {
           ...dia,
-          turnos: [{ inicio: '08:00', fim: '13:00' }, { inicio: '14:00', fim: '18:00' }],
+          turnos: [
+            { inicio: '08:00', fim: '13:00' },
+            { inicio: '14:00', fim: '18:00' },
+          ],
           intervalosManutencao: [],
         }
       : dia,
@@ -264,9 +267,9 @@ describe('Agendamentos Service (Functions Backend)', () => {
         metodoPagamento: 'pix' as const,
       };
 
-      await expect(solicitarAgendamentoComConfigTeste(inputDomingo, clienteUser, repo)).rejects.toThrow(
-        /folga cadastrada/i,
-      );
+      await expect(
+        solicitarAgendamentoComConfigTeste(inputDomingo, clienteUser, repo),
+      ).rejects.toThrow(/folga cadastrada/i);
     });
 
     it('rejeita agendamento quando há conflito de horário incluindo o intervalo de 30min', async () => {
@@ -459,6 +462,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
         clienteUser,
         repo,
       );
+      await repo.atualizar({ ...agendamento, statusPagamento: 'pago' });
 
       // Cancelamento às 09:00 (5 horas antes do horário das 14:00)
       const dataReferencia = new Date('2026-10-22T09:00:00.000Z');
@@ -492,6 +496,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
         clienteUser,
         repo,
       );
+      await repo.atualizar({ ...agendamento, statusPagamento: 'pago' });
 
       // Cancelamento às 12:30 (1h30 antes do horário das 14:00)
       const dataReferencia = new Date('2026-10-22T12:30:00.000Z');
@@ -524,6 +529,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
         clienteUser,
         repo,
       );
+      await repo.atualizar({ ...agendamento, statusPagamento: 'pago' });
 
       // Cancelamento às 11:00 (exatamente 3 horas antes)
       const dataReferencia = new Date('2026-10-22T11:00:00.000Z');
@@ -686,6 +692,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
         clienteUser,
         repo,
       );
+      await repo.atualizar({ ...agendamento, statusPagamento: 'pago' });
 
       // Cancelamento com apenas 1 hora de antecedência (tardio)
       const dataRef = new Date('2026-10-22T13:00:00.000Z');
