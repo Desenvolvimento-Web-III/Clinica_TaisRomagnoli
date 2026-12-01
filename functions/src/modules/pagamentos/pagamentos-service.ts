@@ -105,6 +105,13 @@ export async function gerarCobrancaSinalService(
     }
   }
 
+  if (parsed.metodoPagamento === 'pix') {
+    throw new PagamentoBusinessError(
+      'A cobrança Pix simulada foi desativada. Use o checkout da API do Mercado Pago para gerar um código válido.',
+      410,
+    );
+  }
+
   // 4. Cálculo do sinal de 30% com base no valor do serviço
   const calculo = calcularCobrancaSinal(valorTotalEmCentavos, 30);
   const cobrancaId = `cob-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;

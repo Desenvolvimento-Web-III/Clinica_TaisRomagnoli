@@ -33,6 +33,28 @@ export interface CreatePixPaymentInput {
   webhookUrl: string;
 }
 
+/** Valida o CRC16-CCITT-FALSE (tag 63) do Pix EMV copia e cola. */
+export function isValidPixPayload(payload: string): boolean {
+  if (!payload.startsWith('000201') || !payload.toLowerCase().includes('br.gov.bcb.pix')) {
+    return false;
+  }
+
+  const crcTagIndex = payload.lastIndexOf('6304');
+  if (crcTagIndex < 0 || crcTagIndex !== payload.length - 8) return false;
+  const receivedCrc = payload.slice(-4).toUpperCase();
+  if (!/^[0-9A-F]{4}$/.test(receivedCrc)) return false;
+
+  let crc = 0xffff;
+  for (const byte of Buffer.from(payload.slice(0, -4), 'utf8')) {
+    crc ^= byte << 8;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1;
+      crc &= 0xffff;
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0') === receivedCrc;
+}
+
 export function createPixPaymentBody(input: CreatePixPaymentInput) {
   return {
     transaction_amount: input.amountInCents / 100,
@@ -71,6 +93,9 @@ export async function createMercadoPagoPixPayment(
   const transactionData = payment.point_of_interaction?.transaction_data;
   if (!payment.id || !payment.status || !transactionData?.qr_code) {
     throw new Error('Mercado Pago retornou uma cobrança Pix sem os dados de pagamento esperados.');
+  }
+  if (!isValidPixPayload(transactionData.qr_code)) {
+    throw new Error('Mercado Pago retornou um código Pix inválido ou incompleto.');
   }
 
   return payment;

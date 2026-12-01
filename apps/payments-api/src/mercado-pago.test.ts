@@ -3,11 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createMercadoPagoPixPayment,
   createPixPaymentBody,
+  isValidPixPayload,
   mapMercadoPagoStatus,
   verifyMercadoPagoWebhookSignature,
 } from './mercado-pago.js';
 
 describe('Mercado Pago Pix helpers', () => {
+  const validPixPayload =
+    '00020101021226290014br.gov.bcb.pix0107a@b.com5204000053039865802BR5908Clinic X6009Sao Paulo63048C08';
   const input = {
     bookingId: 'booking-1',
     amountInCents: 6900,
@@ -42,7 +45,7 @@ describe('Mercado Pago Pix helpers', () => {
           status: 'pending',
           transaction_amount: 69,
           currency_id: 'BRL',
-          point_of_interaction: { transaction_data: { qr_code: 'pix-copy-paste' } },
+          point_of_interaction: { transaction_data: { qr_code: validPixPayload } },
         }),
         { status: 201, headers: { 'Content-Type': 'application/json' } },
       ),
@@ -59,6 +62,33 @@ describe('Mercado Pago Pix helpers', () => {
           'X-Idempotency-Key': 'idempotency-123',
         }),
       }),
+    );
+  });
+
+  it('valida o CRC do Pix copia e cola e rejeita o código simulado/incompleto', () => {
+    expect(isValidPixPayload(validPixPayload)).toBe(true);
+    expect(isValidPixPayload(`${validPixPayload.slice(0, -4)}ABCD`)).toBe(false);
+    expect(isValidPixPayload('000201BR.GOV.BCB.PIX6304')).toBe(false);
+  });
+
+  it('rejeita resposta do provedor com código Pix sem CRC válido', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 123,
+          status: 'pending',
+          transaction_amount: 69,
+          currency_id: 'BRL',
+          point_of_interaction: {
+            transaction_data: { qr_code: '000201BR.GOV.BCB.PIX6304ABCD' },
+          },
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    await expect(createMercadoPagoPixPayment(input, 'test-token', fetcher)).rejects.toThrow(
+      'Mercado Pago retornou um código Pix inválido ou incompleto.',
     );
   });
 
