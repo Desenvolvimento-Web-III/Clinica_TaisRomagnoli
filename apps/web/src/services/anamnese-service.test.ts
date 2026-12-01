@@ -100,12 +100,42 @@ describe('anamnese-service', () => {
   });
 
   it('obterFichaAnamneseApi repassa erro de permissão do Firestore', async () => {
-    mockGetDoc.mockRejectedValueOnce(new Error('Missing or insufficient permissions.'));
+    mockGetDoc.mockRejectedValue(new Error('Missing or insufficient permissions.'));
 
     const res = await obterFichaAnamneseApi('cli-2');
 
     expect(res.sucesso).toBe(false);
     expect(res.erro).toBe('Missing or insufficient permissions.');
+  });
+
+  it('obterFichaAnamneseApi faz fallback para subcoleção do cliente se /anamneses/{uid} falhar', async () => {
+    mockGetDoc
+      .mockRejectedValueOnce(new Error('Missing or insufficient permissions.'))
+      .mockResolvedValueOnce({ exists: () => true, data: () => fichaMock });
+
+    const res = await obterFichaAnamneseApi('cli-1');
+
+    expect(res.sucesso).toBe(true);
+    expect(res.dados?.clienteId).toBe('cli-1');
+    expect(mockGetDoc).toHaveBeenNthCalledWith(1, 'anamneses/cli-1');
+    expect(mockGetDoc).toHaveBeenNthCalledWith(2, 'clientes/cli-1/anamneses/atual');
+  });
+
+  it('obterFichaAnamneseApi desenvelopa ficha salva no formato legado { dados: ... } em /fichas/{uid}', async () => {
+    mockGetDoc
+      .mockResolvedValueOnce({ exists: () => false })
+      .mockResolvedValueOnce({ exists: () => false })
+      .mockResolvedValueOnce({ exists: () => false })
+      .mockResolvedValueOnce({
+        exists: () => true,
+        data: () => ({ clienteId: 'cli-1', dados: fichaMock }),
+      });
+
+    const res = await obterFichaAnamneseApi('cli-1');
+
+    expect(res.sucesso).toBe(true);
+    expect(res.dados?.consentimentoConfirmado).toBe(true);
+    expect(mockGetDoc).toHaveBeenNthCalledWith(4, 'fichas/cli-1');
   });
 
   it('atualizarLiberacaoMedicaApi envia POST autenticado e retorna ficha liberada', async () => {

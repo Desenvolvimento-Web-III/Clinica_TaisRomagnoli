@@ -72,10 +72,18 @@ const regioesValidas: [RegiaoCorpo, ...RegiaoCorpo[]] = [
   'cabeca_face',
 ];
 
+const optionalStringFromFirestore = z.preprocess(
+  (val) => (val === null ? undefined : val),
+  z.string().optional(),
+);
+
+const optionalLongStringFromFirestore = (message: string) =>
+  z.preprocess((val) => (val === null ? undefined : val), z.string().max(1000, message).optional());
+
 export const condicaoItemSchema = z
   .object({
     resposta: z.boolean(),
-    detalhes: z.string().optional(),
+    detalhes: optionalStringFromFirestore,
   })
   .refine(
     (val) => {
@@ -98,11 +106,13 @@ export const fichaAnamneseSchema = z.object({
   regioesFoco: z
     .array(z.enum(regioesValidas))
     .min(1, 'Selecione ao menos uma região do corpo que requer atenção ou relaxamento.'),
-  intensidadeDor: z.number().int().min(0).max(10) as z.ZodType<IntensidadeDor>,
-  descricaoQueixa: z
-    .string()
-    .max(1000, 'A descrição deve ter no máximo 1000 caracteres.')
-    .optional(),
+  intensidadeDor: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() !== '' ? Number(val) : val),
+    z.number().int().min(0).max(10),
+  ) as z.ZodType<IntensidadeDor>,
+  descricaoQueixa: optionalLongStringFromFirestore(
+    'A descrição deve ter no máximo 1000 caracteres.',
+  ),
 
   gestanteOuLactante: condicaoItemSchema,
   problemasCirculatorios: condicaoItemSchema,
@@ -134,15 +144,46 @@ export const fichaAnamneseSchema = z.object({
       message: 'Informe a frequência de atividades físicas.',
     },
   ),
-  observacoesAdicionais: z
-    .string()
-    .max(1000, 'As observações devem ter no máximo 1000 caracteres.')
-    .optional(),
+  observacoesAdicionais: optionalLongStringFromFirestore(
+    'As observações devem ter no máximo 1000 caracteres.',
+  ),
 
   consentimentoConfirmado: z.boolean().refine((val) => val === true, {
     message: 'É necessário confirmar o termo de consentimento para prosseguir com a ficha.',
   }),
 });
+
+/**
+ * Extrai os campos da ficha de anamnese aceitando tanto o formato plano quanto
+ * documentos legados que encapsulam os campos em `{ dados: { ... } }`.
+ */
+export function extrairDadosFichaAnamnese(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  if (
+    obj.dados &&
+    typeof obj.dados === 'object' &&
+    !Array.isArray(obj.dados) &&
+    !('objetivoPrincipal' in obj)
+  ) {
+    return { ...obj, ...(obj.dados as Record<string, unknown>) };
+  }
+  return obj;
+}
+
+/**
+ * Verifica se um registro persistido de ficha de anamnese está completo e válido
+ * para liberar o fluxo de agendamento.
+ */
+export function isFichaAnamneseCompleta(raw: unknown): boolean {
+  const normalized = extrairDadosFichaAnamnese(raw);
+  if (!normalized) {
+    return false;
+  }
+  return fichaAnamneseSchema.safeParse(normalized).success;
+}
 
 export const salvarFichaAnamneseInputSchema = z.object({
   clienteId: z.string().min(1, 'O identificador do cliente é obrigatório.').optional(),

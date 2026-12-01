@@ -458,4 +458,57 @@ describe('AgendamentoFlowPage', () => {
     expect(agendamentosService.criarAgendamentoApi).not.toHaveBeenCalled();
     unmount();
   });
+
+  it('permite avançar no agendamento quando a ficha salva no Firestore contém campos opcionais nulos', async () => {
+    vi.spyOn(anamneseService, 'obterFichaAnamneseApi').mockResolvedValue({
+      sucesso: true,
+      dados: {
+        ...INITIAL_ANAMNESE_DATA,
+        consentimentoConfirmado: true,
+        descricaoQueixa: null as unknown as string,
+        observacoesAdicionais: null as unknown as string,
+        gestanteOuLactante: { resposta: false, detalhes: null as unknown as string },
+        clienteId: 'cli-1',
+        submittedAt: '2026-10-10T10:00:00.000Z',
+        updatedAt: '2026-10-10T10:00:00.000Z',
+      },
+    });
+
+    await renderFlow('/agendar/massagem-relaxante');
+
+    expect(screen.queryByText(/Ficha de anamnese não preenchida/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+    expect(await screen.findByText('Confirmação do Agendamento')).toBeInTheDocument();
+  });
+
+  it('libera o agendamento automaticamente ao receber evento anamnese:atualizada', async () => {
+    const spyAnamnese = vi
+      .spyOn(anamneseService, 'obterFichaAnamneseApi')
+      .mockResolvedValue({ sucesso: true, dados: undefined });
+
+    await renderFlow('/agendar/massagem-relaxante');
+
+    expect(await screen.findByText(/Ficha de anamnese não preenchida/i)).toBeInTheDocument();
+
+    spyAnamnese.mockResolvedValue({
+      sucesso: true,
+      dados: {
+        ...INITIAL_ANAMNESE_DATA,
+        consentimentoConfirmado: true,
+        clienteId: 'cli-1',
+        submittedAt: '2026-10-10T10:00:00.000Z',
+        updatedAt: '2026-10-10T10:00:00.000Z',
+      },
+    });
+
+    window.dispatchEvent(new Event('anamnese:atualizada'));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Ficha de anamnese não preenchida/i)).not.toBeInTheDocument();
+    });
+    expect(spyAnamnese.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+    expect(await screen.findByText('Confirmação do Agendamento')).toBeInTheDocument();
+  });
 });

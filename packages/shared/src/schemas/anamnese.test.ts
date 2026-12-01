@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   fichaAnamneseSchema,
+  isFichaAnamneseCompleta,
   salvarFichaAnamneseInputSchema,
   registrarLiberacaoMedicaInputSchema,
   calcularPontosAtencao,
@@ -205,6 +206,31 @@ describe('Anamnese Schemas e Regras (Shared)', () => {
           aprovada: true,
         }).success,
       ).toBe(false);
+    });
+  });
+
+  describe('isFichaAnamneseCompleta (tolerância a dados persistidos no Firestore)', () => {
+    it('aceita ficha válida com campos opcionais nulos vindos do Firestore', () => {
+      const fichaComNulos = {
+        ...fichaValida,
+        descricaoQueixa: null,
+        observacoesAdicionais: null,
+        gestanteOuLactante: { resposta: false, detalhes: null },
+        intensidadeDor: '4',
+      };
+
+      expect(isFichaAnamneseCompleta(fichaComNulos)).toBe(true);
+    });
+
+    it('aceita documento encapsulado no formato legado { dados: ... }', () => {
+      expect(isFichaAnamneseCompleta({ clienteId: 'cli-1', dados: fichaValida })).toBe(true);
+    });
+
+    it('rejeita ficha sem consentimento ou objeto vazio', () => {
+      expect(isFichaAnamneseCompleta({})).toBe(false);
+      expect(isFichaAnamneseCompleta({ ...fichaValida, consentimentoConfirmado: false })).toBe(
+        false,
+      );
     });
   });
 });

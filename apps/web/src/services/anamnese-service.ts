@@ -1,7 +1,8 @@
-import type {
-  FichaAnamneseData,
-  FichaAnamneseRecord,
-  RegistrarLiberacaoMedicaInput,
+import {
+  extrairDadosFichaAnamnese,
+  type FichaAnamneseData,
+  type FichaAnamneseRecord,
+  type RegistrarLiberacaoMedicaInput,
 } from '@clinica/shared';
 import { doc, getDoc } from 'firebase/firestore';
 import { environment } from '@/config/env';
@@ -68,35 +69,54 @@ export async function obterFichaAnamneseApi(clienteId?: string): Promise<{
   erro?: string;
   statusCode?: number;
 }> {
-  if (!auth?.currentUser || !db) {
+  if (!auth || !db) {
     return { sucesso: false, erro: 'Usuário não autenticado.' };
   }
 
-  try {
-    const targetClienteId = clienteId ?? auth.currentUser.uid;
-    const fichaRef = doc(db, 'anamneses', targetClienteId);
-    const fichaSnapshot = await getDoc(fichaRef);
-    if (fichaSnapshot.exists()) {
-      return { sucesso: true, dados: fichaSnapshot.data() as FichaAnamneseRecord };
-    }
+  if (!auth.currentUser && typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
 
-    const fichaClienteSnapshot = await getDoc(
-      doc(db, 'clientes', targetClienteId, 'anamneses', 'atual'),
-    );
-    if (fichaClienteSnapshot.exists()) {
-      return { sucesso: true, dados: fichaClienteSnapshot.data() as FichaAnamneseRecord };
-    }
+  if (!auth.currentUser) {
+    return { sucesso: false, erro: 'Usuário não autenticado.' };
+  }
 
-    return { sucesso: true, dados: undefined };
-  } catch (error) {
+  const targetClienteId = clienteId ?? auth.currentUser.uid;
+  const candidateRefs = [
+    doc(db, 'anamneses', targetClienteId),
+    doc(db, 'clientes', targetClienteId, 'anamneses', 'atual'),
+    doc(db, 'clientes', targetClienteId, 'anamneses', 'current'),
+    doc(db, 'fichas', targetClienteId),
+  ];
+
+  let firstError: unknown = null;
+
+  for (const ref of candidateRefs) {
+    try {
+      const snapshot = await getDoc(ref);
+      if (snapshot?.exists?.()) {
+        const rawData = snapshot.data();
+        const normalized = extrairDadosFichaAnamnese(rawData) ?? rawData;
+        return { sucesso: true, dados: normalized as FichaAnamneseRecord };
+      }
+    } catch (error) {
+      if (!firstError) {
+        firstError = error;
+      }
+    }
+  }
+
+  if (firstError) {
     return {
       sucesso: false,
       erro:
-        error instanceof Error
-          ? error.message
+        firstError instanceof Error
+          ? firstError.message
           : 'Falha ao consultar a ficha de anamnese no Firestore.',
     };
   }
+
+  return { sucesso: true, dados: undefined };
 }
 
 export async function atualizarLiberacaoMedicaApi(
