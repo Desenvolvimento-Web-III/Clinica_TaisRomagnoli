@@ -4,6 +4,7 @@ import {
   type HorariosFuncionamento,
 } from './horarios-funcionamento.js';
 import { verificarConflitoHorarios, verificarReservaExpirada } from './agendamento.js';
+import type { ReservaExpiracao } from '../types/agendamento.js';
 import {
   extrairDataHoraLocal,
   verificarConflitoBloqueioOuHorarioFixo,
@@ -113,7 +114,7 @@ export interface GerarHorariosDisponiveisParams {
     dataHoraFim: string;
     intervaloAposMinutos?: number;
     status?: string;
-    reservaExpiraEm?: string;
+    reservaExpiraEm?: ReservaExpiracao;
   }>;
   agendamentoIdIgnorado?: string;
   bloqueios?: BloqueioAgenda[];

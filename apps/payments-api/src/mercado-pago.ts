@@ -1,0 +1,131 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  mapearStatusMercadoPagoParaDominio,
+  mercadoPagoStatusSchema,
+  type StatusPagamentoDominio,
+} from '@clinica/shared';
+
+export interface MercadoPagoPixResponse {
+  id: number;
+  status: string;
+  status_detail?: string;
+  external_reference?: string;
+  transaction_amount: number;
+  currency_id: string;
+  date_of_expiration?: string;
+  point_of_interaction?: {
+    transaction_data?: {
+      qr_code?: string;
+      qr_code_base64?: string;
+      ticket_url?: string;
+    };
+  };
+}
+
+export interface CreatePixPaymentInput {
+  bookingId: string;
+  amountInCents: number;
+  description: string;
+  payerEmail: string;
+  payerCpf: string;
+  expiresAt: Date;
+  idempotencyKey: string;
+  webhookUrl: string;
+}
+
+export function createPixPaymentBody(input: CreatePixPaymentInput) {
+  return {
+    transaction_amount: input.amountInCents / 100,
+    description: input.description,
+    payment_method_id: 'pix',
+    external_reference: input.bookingId,
+    date_of_expiration: input.expiresAt.toISOString(),
+    notification_url: input.webhookUrl,
+    payer: {
+      email: input.payerEmail,
+      identification: { type: 'CPF', number: input.payerCpf.replace(/\D/g, '') },
+    },
+  };
+}
+
+export async function createMercadoPagoPixPayment(
+  input: CreatePixPaymentInput,
+  accessToken: string,
+  fetcher: typeof fetch = fetch,
+): Promise<MercadoPagoPixResponse> {
+  const response = await fetcher('https://api.mercadopago.com/v1/payments', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      'X-Idempotency-Key': input.idempotencyKey,
+    },
+    body: JSON.stringify(createPixPaymentBody(input)),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Mercado Pago recusou a criação da cobrança (HTTP ${response.status}).`);
+  }
+
+  const payment = (await response.json()) as MercadoPagoPixResponse;
+  const transactionData = payment.point_of_interaction?.transaction_data;
+  if (!payment.id || !payment.status || !transactionData?.qr_code) {
+    throw new Error('Mercado Pago retornou uma cobrança Pix sem os dados de pagamento esperados.');
+  }
+
+  return payment;
+}
+
+export async function getMercadoPagoPayment(
+  paymentId: string,
+  accessToken: string,
+  fetcher: typeof fetch = fetch,
+): Promise<MercadoPagoPixResponse> {
+  const response = await fetcher(
+    `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (!response.ok) {
+    throw new Error(
+      `Mercado Pago não confirmou a consulta do pagamento (HTTP ${response.status}).`,
+    );
+  }
+  return (await response.json()) as MercadoPagoPixResponse;
+}
+
+export function verifyMercadoPagoWebhookSignature(input: {
+  signature: string | undefined;
+  requestId: string | undefined;
+  dataId: string | undefined;
+  secret: string;
+}): boolean {
+  if (!input.signature || !input.requestId || !input.dataId || !input.secret) return false;
+
+  const fields = Object.fromEntries(
+    input.signature.split(',').map((part) => {
+      const separator = part.indexOf('=');
+      return separator < 0
+        ? [part.trim(), '']
+        : [part.slice(0, separator).trim(), part.slice(separator + 1).trim()];
+    }),
+  );
+  const timestamp = fields.ts;
+  const receivedSignature = fields.v1;
+  if (!timestamp || !receivedSignature) return false;
+
+  const manifest = `id:${input.dataId.toLowerCase()};request-id:${input.requestId};ts:${timestamp};`;
+  const expected = createHmac('sha256', input.secret).update(manifest).digest();
+  let received: Buffer;
+  try {
+    received = Buffer.from(receivedSignature, 'hex');
+  } catch {
+    return false;
+  }
+  return expected.length === received.length && timingSafeEqual(expected, received);
+}
+
+export function mapMercadoPagoStatus(status: string): StatusPagamentoDominio {
+  const normalized = status === 'canceled' ? 'cancelled' : status;
+  const parsed = mercadoPagoStatusSchema.safeParse(normalized);
+  return parsed.success ? mapearStatusMercadoPagoParaDominio(parsed.data) : 'pendente';
+}

@@ -5,6 +5,8 @@ export type MetodoPagamento = 'pix' | 'cartao' | 'boleto' | 'dinheiro' | 'presen
 
 export type OrigemAgendamento = 'app_cliente' | 'presencial_admin';
 
+export type ReservaExpiracao = string | { toMillis(): number };
+
 /**
  * Classificação do cancelamento conforme a antecedência mínima estabelecida (3 horas).
  * - 'no_prazo': Solicitado com 3 horas ou mais de antecedência. Sinal liberado para reutilização em novo agendamento. Sem estorno em dinheiro.
@@ -36,7 +38,7 @@ export interface Agendamento {
   metodoPagamento: MetodoPagamento;
   origem: OrigemAgendamento;
   sinalIsento: boolean;
-  reservaExpiraEm?: string; // ISO 8601 - Limite de tempo da reserva temporária durante processamento do sinal
+  reservaExpiraEm?: ReservaExpiracao; // Limite da reserva temporária durante o processamento do sinal
   cobrancaSinalId?: string; // ID da cobrança do sinal associada à reserva
   observacoes?: string;
   canceladoEm?: string;

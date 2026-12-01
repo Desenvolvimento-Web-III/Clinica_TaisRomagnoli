@@ -1,0 +1,798 @@
+import { randomUUID } from 'node:crypto';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { cert, getApps, initializeApp, type ServiceAccount } from 'firebase-admin/app';
+import {
+  cobrancaSinalSchema,
+  normalizarCpf,
+  TEMPO_RESERVA_PIX_MINUTOS,
+  validarCpf,
+} from '@clinica/shared';
+import { getAuth } from 'firebase-admin/auth';
+import {
+  FieldValue,
+  getFirestore,
+  Timestamp,
+  type DocumentReference,
+  type Firestore,
+} from 'firebase-admin/firestore';
+import {
+  createMercadoPagoPixPayment,
+  getMercadoPagoPayment,
+  mapMercadoPagoStatus,
+  verifyMercadoPagoWebhookSignature,
+  type MercadoPagoPixResponse,
+} from './mercado-pago.js';
+import { getServiceSignalInCents } from './pricing.js';
+import { getBookingAfterApprovedSignal } from './booking-settlement.js';
+import {
+  canMarkPaymentCreationAsFailed,
+  getExpirationTimeMillis,
+  matchesMercadoPagoPayment,
+  resolvePaymentStatusAfterCreation,
+  shouldReleaseExpiredPixReservation,
+} from './payment-reconciliation.js';
+
+type JsonMap = Record<string, unknown>;
+
+interface ApiConfig {
+  accessToken: string;
+  webhookSecret: string;
+  webhookUrl: string;
+  allowedOrigins: Set<string>;
+  port: number;
+}
+
+function requiredEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`Variável de ambiente obrigatória ausente: ${name}`);
+  return value;
+}
+
+function createConfig(): ApiConfig {
+  return {
+    accessToken: requiredEnv('MERCADO_PAGO_ACCESS_TOKEN'),
+    webhookSecret: requiredEnv('MERCADO_PAGO_WEBHOOK_SECRET'),
+    webhookUrl: requiredEnv('MERCADO_PAGO_WEBHOOK_URL'),
+    allowedOrigins: new Set(
+      requiredEnv('PAYMENTS_API_ALLOWED_ORIGINS')
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    ),
+    port: Number(process.env.PORT || 8080),
+  };
+}
+
+function initializeFirebaseAdmin() {
+  if (getApps().length) return getFirestore();
+  const rawCredentials = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  const useEmulators =
+    Boolean(process.env.FIRESTORE_EMULATOR_HOST) &&
+    Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST);
+  const credentials = rawCredentials
+    ? (JSON.parse(rawCredentials.replace(/\\n/g, '\n')) as {
+        project_id: string;
+        client_email: string;
+        private_key: string;
+      })
+    : null;
+  if (!credentials && !useEmulators) {
+    throw new Error('Configure FIREBASE_SERVICE_ACCOUNT_JSON ou os emuladores Firebase locais.');
+  }
+  const app = initializeApp({
+    ...(credentials ? { credential: cert(credentials as ServiceAccount) } : {}),
+    projectId: credentials?.project_id || process.env.FIREBASE_PROJECT_ID || 'demo-clinica-local',
+  });
+  return getFirestore(app);
+}
+
+function sendJson(response: ServerResponse, status: number, body: JsonMap) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  response.end(JSON.stringify(body));
+}
+
+async function readJson(request: IncomingMessage): Promise<JsonMap> {
+  let raw = '';
+  for await (const chunk of request) {
+    raw += chunk.toString();
+    if (raw.length > 32_000) throw new Error('Corpo da solicitação excede o limite.');
+  }
+  const parsed: unknown = raw ? JSON.parse(raw) : {};
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Corpo JSON inválido.');
+  }
+  return parsed as JsonMap;
+}
+
+function getDataId(url: URL, body: JsonMap): string | null {
+  const id = url.searchParams.get('data.id') ?? (body.data as JsonMap | undefined)?.id;
+  return typeof id === 'string' || typeof id === 'number' ? String(id) : null;
+}
+
+function asExpirationDate(value: unknown): Date | null {
+  const timestamp = getExpirationTimeMillis(value);
+  return timestamp === null ? null : new Date(timestamp);
+}
+
+function getServicePriceInCents(service: JsonMap): number | null {
+  const cents = Number(service.precoEmCentavos ?? service.precoCentavos ?? service.priceInCents);
+  if (Number.isSafeInteger(cents) && cents > 0) return cents;
+  const reais = Number(service.preco ?? service.price);
+  if (Number.isFinite(reais) && reais > 0) return Math.round(reais * 100);
+  return null;
+}
+
+async function handleCreatePix(
+  request: IncomingMessage,
+  response: ServerResponse,
+  config: ApiConfig,
+  firestore: Firestore,
+) {
+  const authorization = request.headers.authorization;
+  if (!authorization?.startsWith('Bearer ')) {
+    sendJson(response, 401, { error: 'Sessão Firebase ausente.' });
+    return;
+  }
+  const decoded = await getAuth().verifyIdToken(authorization.slice('Bearer '.length));
+  const payload = await readJson(request);
+  const bookingId = typeof payload.agendamentoId === 'string' ? payload.agendamentoId : '';
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(bookingId)) {
+    sendJson(response, 400, { error: 'Identificador de agendamento inválido.' });
+    return;
+  }
+
+  const bookingRef = firestore.collection('agendamentos').doc(bookingId);
+  const bookingSnap = await bookingRef.get();
+  if (!bookingSnap.exists) {
+    sendJson(response, 404, { error: 'Agendamento não encontrado.' });
+    return;
+  }
+  const booking = bookingSnap.data() as JsonMap;
+  if (booking.clienteId !== decoded.uid) {
+    sendJson(response, 403, { error: 'Este agendamento não pertence à sua conta.' });
+    return;
+  }
+  const paymentRef = firestore.collection('pagamentos').doc(`mp_${bookingId}`);
+  const reservaExpiraEm = asExpirationDate(booking.reservaExpiraEm);
+  if (reservaExpiraEm && reservaExpiraEm.getTime() <= Date.now()) {
+    const expiredPaymentSnapshot = await paymentRef.get();
+    const expiredPayment = expiredPaymentSnapshot.data() as JsonMap | undefined;
+    if (expiredPayment) {
+      await refreshPaymentIfExpired(firestore, expiredPayment, config.accessToken);
+    }
+    const refreshedPaymentSnapshot = await paymentRef.get();
+    const refreshedPayment = refreshedPaymentSnapshot.data() as JsonMap | undefined;
+    if (refreshedPayment?.status === 'pago') {
+      sendJson(response, 200, {
+        dados: {
+          agendamentoId: bookingId,
+          pagamentoId: refreshedPayment.id,
+          status: 'pago',
+          valorEmCentavos: refreshedPayment.valorEmCentavos,
+          expiraEm: refreshedPayment.expiraEmIso ?? refreshedPayment.expiraEm,
+        },
+      });
+      return;
+    }
+    await releaseExpiredBooking(firestore, bookingId);
+    sendJson(response, 409, {
+      error: 'O prazo do Pix terminou. Escolha novamente um horário disponível.',
+      code: 'reserva_pix_expirada',
+    });
+    return;
+  }
+  if (booking.status !== 'pendente' || booking.metodoPagamento !== 'pix') {
+    sendJson(response, 409, { error: 'O agendamento não está aguardando pagamento via Pix.' });
+    return;
+  }
+
+  const serviceSnap = await firestore.collection('servicos').doc(String(booking.servicoId)).get();
+  if (!serviceSnap.exists) {
+    sendJson(response, 409, { error: 'O serviço não está disponível para cobrança.' });
+    return;
+  }
+  const service = serviceSnap.data() as JsonMap;
+  if (service.active === false || service.ativo === false) {
+    sendJson(response, 409, { error: 'O serviço foi desativado.' });
+    return;
+  }
+  const totalInCents = getServicePriceInCents(service);
+  if (!totalInCents) {
+    sendJson(response, 409, { error: 'O preço do serviço precisa ser revisado no catálogo.' });
+    return;
+  }
+  const amountInCents = getServiceSignalInCents(service, totalInCents);
+  if (!amountInCents || amountInCents > totalInCents) {
+    sendJson(response, 409, {
+      error: 'O valor do sinal do serviço precisa ser revisado no catálogo.',
+    });
+    return;
+  }
+  if (
+    booking.valorTotalEmCentavos !== totalInCents ||
+    booking.valorSinalEmCentavos !== amountInCents
+  ) {
+    sendJson(response, 409, {
+      error: 'O preço do agendamento mudou. Atualize a seleção e solicite um novo agendamento.',
+    });
+    return;
+  }
+  const profileSnap = await firestore.collection('clientes').doc(decoded.uid).get();
+  const profile = profileSnap.data() as JsonMap | undefined;
+  const payerEmail =
+    (typeof profile?.email === 'string' && profile.email.trim()) || decoded.email || '';
+  if (!payerEmail) {
+    sendJson(response, 422, { error: 'Adicione um e-mail válido ao seu perfil para gerar o Pix.' });
+    return;
+  }
+  const payerCpf = typeof profile?.cpf === 'string' ? normalizarCpf(profile.cpf) : '';
+  if (!validarCpf(payerCpf)) {
+    sendJson(response, 422, {
+      error: 'Complete o CPF no seu perfil para gerar o Pix pelo Mercado Pago.',
+      code: 'perfil_cpf_ausente',
+    });
+    return;
+  }
+
+  const now = new Date();
+  const existingPaymentSnapshot = await paymentRef.get();
+  const existingPaymentData = existingPaymentSnapshot.data() as JsonMap | undefined;
+  let expiresAt = asExpirationDate(
+    existingPaymentData?.expiraEmIso ?? existingPaymentData?.expiraEm,
+  );
+  if (!expiresAt) {
+    expiresAt = new Date(now.getTime() + TEMPO_RESERVA_PIX_MINUTOS * 60_000);
+    await bookingRef.update({ reservaExpiraEm: Timestamp.fromDate(expiresAt) });
+  }
+  if (
+    existingPaymentData &&
+    ['cancelado', 'recusado'].includes(String(existingPaymentData.status))
+  ) {
+    expiresAt = new Date(now.getTime() + TEMPO_RESERVA_PIX_MINUTOS * 60_000);
+    await bookingRef.update({ reservaExpiraEm: Timestamp.fromDate(expiresAt) });
+  }
+  let idempotencyKey: string = randomUUID();
+  let existingPayment: JsonMap | null = null;
+
+  await firestore.runTransaction(async (transaction) => {
+    const existing = await transaction.get(paymentRef);
+    if (existing.exists) {
+      existingPayment = existing.data() as JsonMap;
+      const existingData = existingPayment as JsonMap;
+      if (existingData.status === 'recusado' || existingData.status === 'cancelado') {
+        transaction.set(paymentRef, {
+          ...existingData,
+          status: 'pendente',
+          statusCriacao: 'criando',
+          idempotencyKey,
+          mercadoPagoPaymentId: FieldValue.delete(),
+          qrCode: FieldValue.delete(),
+          qrCodeBase64: FieldValue.delete(),
+          ticketUrl: FieldValue.delete(),
+          expiraEm: expiresAt.toISOString(),
+          expiraEmIso: expiresAt.toISOString(),
+          dadosCobranca: { metodo: 'pix', instrucoes: 'Aguardando geração da cobrança Pix.' },
+          mercadoPago: {
+            externalReference: bookingId,
+            idempotencyKey,
+            mpStatus: 'pending',
+            transactionAmount: amountInCents / 100,
+            liveMode: config.accessToken.startsWith('APP_USR-'),
+          },
+          updatedAt: now.toISOString(),
+          atualizadoEm: FieldValue.serverTimestamp(),
+        });
+        existingPayment = null;
+      } else {
+        idempotencyKey = String(existingData.idempotencyKey || idempotencyKey);
+        if (existingData.statusCriacao === 'erro') {
+          transaction.update(paymentRef, {
+            status: 'pendente',
+            statusCriacao: 'criando',
+            atualizadoEm: FieldValue.serverTimestamp(),
+            updatedAt: now.toISOString(),
+          });
+          existingPayment = null;
+        }
+      }
+      return;
+    }
+    const paymentRecord = cobrancaSinalSchema.parse({
+      id: paymentRef.id,
+      clienteId: decoded.uid,
+      clienteNome: String(booking.clienteNome || decoded.name || decoded.email || 'Cliente'),
+      ...(payerEmail ? { clienteEmail: payerEmail } : {}),
+      servicoId: booking.servicoId,
+      servicoNome: String(booking.servicoNome || 'Serviço da clínica'),
+      agendamentoId: bookingId,
+      tipoCobranca: 'sinal',
+      provedor: 'mercado_pago',
+      valorTotalEmCentavos: totalInCents,
+      percentualSinal: Math.round((amountInCents / totalInCents) * 100),
+      valorSinalEmCentavos: amountInCents,
+      saldoRestanteEmCentavos: totalInCents - amountInCents,
+      metodoPagamento: 'pix',
+      status: 'pendente',
+      statusCriacao: 'criando',
+      dadosCobranca: { metodo: 'pix', instrucoes: 'Aguardando geração da cobrança Pix.' },
+      mercadoPago: {
+        externalReference: bookingId,
+        idempotencyKey,
+        mpStatus: 'pending',
+        transactionAmount: amountInCents / 100,
+        liveMode: config.accessToken.startsWith('APP_USR-'),
+      },
+      expiraEmIso: expiresAt.toISOString(),
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    });
+    transaction.create(paymentRef, {
+      ...paymentRecord,
+      statusCriacao: 'criando',
+      valorEmCentavos: amountInCents,
+      moeda: 'BRL',
+      idempotencyKey,
+      criadoEm: FieldValue.serverTimestamp(),
+      expiraEm: expiresAt.toISOString(),
+    });
+  });
+
+  if (existingPayment) {
+    const existing = existingPayment as JsonMap;
+    if (existing.clienteId !== decoded.uid) {
+      sendJson(response, 403, { error: 'Cobrança não pertence à sua conta.' });
+      return;
+    }
+    const existingCharge = existing.dadosCobranca as JsonMap | undefined;
+    if (
+      existingCharge?.codigoPixCopiaECola &&
+      existing.status !== 'recusado' &&
+      existing.status !== 'cancelado'
+    ) {
+      sendJson(response, 200, {
+        dados: {
+          agendamentoId: bookingId,
+          pagamentoId: existing.id,
+          status: existing.status,
+          valorEmCentavos: existing.valorEmCentavos,
+          qrCode: existingCharge.codigoPixCopiaECola,
+          qrCodeBase64: existingCharge.qrCodeBase64,
+          expiraEm: existing.expiraEmIso,
+        },
+      });
+      return;
+    }
+    if (existing.statusCriacao !== 'erro') {
+      sendJson(response, 409, {
+        error: 'Já existe uma tentativa de cobrança para este agendamento.',
+      });
+      return;
+    }
+  }
+
+  try {
+    const payment = await createMercadoPagoPixPayment(
+      {
+        bookingId,
+        amountInCents,
+        description: `Sinal da reserva - ${String(booking.servicoNome || 'Serviço da clínica')}`,
+        payerEmail,
+        payerCpf,
+        expiresAt,
+        idempotencyKey,
+        webhookUrl: config.webhookUrl,
+      },
+      config.accessToken,
+    );
+    await saveProviderPayment(paymentRef, firestore, payment, amountInCents);
+    const transactionData = payment.point_of_interaction?.transaction_data;
+    sendJson(response, 201, {
+      dados: {
+        agendamentoId: bookingId,
+        pagamentoId: paymentRef.id,
+        status: mapMercadoPagoStatus(payment.status),
+        valorEmCentavos: amountInCents,
+        qrCode: transactionData?.qr_code,
+        qrCodeBase64: transactionData?.qr_code_base64,
+        ticketUrl: transactionData?.ticket_url,
+        expiraEm: payment.date_of_expiration || expiresAt.toISOString(),
+      },
+    });
+  } catch (error) {
+    await firestore.runTransaction(async (transaction) => {
+      const current = await transaction.get(paymentRef);
+      if (
+        current.exists &&
+        canMarkPaymentCreationAsFailed((current.data() as JsonMap).statusCriacao)
+      ) {
+        transaction.update(paymentRef, {
+          statusCriacao: 'erro',
+          atualizadoEm: FieldValue.serverTimestamp(),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    });
+    const message = error instanceof Error ? error.message : 'Erro ao gerar Pix.';
+    sendJson(response, 502, { error: message });
+  }
+}
+
+async function saveProviderPayment(
+  paymentRef: DocumentReference,
+  firestore: Firestore,
+  payment: MercadoPagoPixResponse,
+  amountInCents: number,
+) {
+  const transactionData = payment.point_of_interaction?.transaction_data;
+  const bookingId = payment.external_reference;
+  const bookingRef =
+    typeof bookingId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(bookingId)
+      ? firestore.collection('agendamentos').doc(bookingId)
+      : null;
+  await firestore.runTransaction(async (transaction) => {
+    const currentSnapshot = await transaction.get(paymentRef);
+    const bookingSnapshot = bookingRef ? await transaction.get(bookingRef) : null;
+    if (!currentSnapshot.exists) throw new Error('Registro local do pagamento não encontrado.');
+    const current = currentSnapshot.data() as JsonMap;
+    if (current.mercadoPagoPaymentId && current.mercadoPagoPaymentId !== String(payment.id)) {
+      throw new Error('O agendamento já está vinculado a outro pagamento.');
+    }
+    const currentMercadoPago = (current.mercadoPago || {}) as JsonMap;
+    const expiraEmIso = payment.date_of_expiration || String(current.expiraEmIso || '');
+    transaction.update(paymentRef, {
+      mercadoPagoPaymentId: String(payment.id),
+      status: resolvePaymentStatusAfterCreation(
+        current.status,
+        payment.status,
+        current.statusCriacao,
+      ),
+      statusCriacao: current.statusCriacao === 'criando' ? 'criada' : current.statusCriacao,
+      statusDetalhe: payment.status_detail || null,
+      qrCode: transactionData?.qr_code || null,
+      qrCodeBase64: transactionData?.qr_code_base64 || null,
+      ticketUrl: transactionData?.ticket_url || null,
+      dadosCobranca: {
+        metodo: 'pix',
+        ...(transactionData?.qr_code ? { codigoPixCopiaECola: transactionData.qr_code } : {}),
+        ...(transactionData?.qr_code_base64
+          ? { qrCodeBase64: transactionData.qr_code_base64 }
+          : {}),
+        ...(transactionData?.ticket_url ? { ticketUrl: transactionData.ticket_url } : {}),
+        instrucoes:
+          'Copie e cole o código Pix no aplicativo do seu banco. A confirmação é automática após o Mercado Pago aprovar o pagamento.',
+      },
+      mercadoPago: {
+        ...currentMercadoPago,
+        externalReference: bookingId || String(current.agendamentoId),
+        idempotencyKey: String(current.idempotencyKey || currentMercadoPago.idempotencyKey),
+        mpPaymentId: String(payment.id),
+        mpStatus: payment.status,
+        ...(payment.status_detail ? { mpStatusDetail: payment.status_detail } : {}),
+        transactionAmount: payment.transaction_amount,
+        liveMode: Boolean(currentMercadoPago.liveMode),
+        ...(expiraEmIso ? { dateOfExpiration: expiraEmIso } : {}),
+        ...(payment.status === 'approved' ? { dateApproved: new Date().toISOString() } : {}),
+        ...(transactionData?.qr_code ? { qrCode: transactionData.qr_code } : {}),
+        ...(transactionData?.qr_code_base64
+          ? { qrCodeBase64: transactionData.qr_code_base64 }
+          : {}),
+        ...(transactionData?.ticket_url ? { ticketUrl: transactionData.ticket_url } : {}),
+      },
+      valorEmCentavos: amountInCents,
+      moeda: payment.currency_id,
+      expiraEm: expiraEmIso,
+      expiraEmIso,
+      atualizadoEm: FieldValue.serverTimestamp(),
+      updatedAt: new Date().toISOString(),
+    });
+    const expiration = asExpirationDate(payment.date_of_expiration);
+    if (
+      bookingRef &&
+      bookingSnapshot?.exists &&
+      (bookingSnapshot.data() as JsonMap).status === 'pendente' &&
+      expiration
+    ) {
+      transaction.update(bookingRef, {
+        reservaExpiraEm: Timestamp.fromDate(expiration),
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  });
+}
+
+async function reconcileProviderPayment(
+  firestore: Firestore,
+  providerPayment: MercadoPagoPixResponse,
+): Promise<void> {
+  const bookingId = providerPayment.external_reference;
+  if (!bookingId || !/^[A-Za-z0-9_-]{1,128}$/.test(bookingId)) return;
+
+  const paymentRef = firestore.collection('pagamentos').doc(`mp_${bookingId}`);
+  const bookingRef = firestore.collection('agendamentos').doc(bookingId);
+  const paymentSnap = await paymentRef.get();
+  if (!paymentSnap.exists) return;
+
+  const paymentData = paymentSnap.data() as JsonMap;
+  if (!matchesMercadoPagoPayment(paymentData, providerPayment, bookingId)) {
+    await paymentRef.update({
+      status: 'em_processamento',
+      revisaoNecessaria: true,
+      atualizadoEm: FieldValue.serverTimestamp(),
+      updatedAt: new Date().toISOString(),
+    });
+    return;
+  }
+
+  const status = mapMercadoPagoStatus(providerPayment.status);
+  await firestore.runTransaction(async (transaction) => {
+    const currentPayment = await transaction.get(paymentRef);
+    const bookingSnap = await transaction.get(bookingRef);
+    if (!currentPayment.exists || !bookingSnap.exists) return;
+    const current = currentPayment.data() as JsonMap;
+    if (!matchesMercadoPagoPayment(current, providerPayment, bookingId)) return;
+    const booking = bookingSnap.data() as JsonMap;
+    const anamneseSnap =
+      providerPayment.status === 'approved' && booking.status === 'pendente'
+        ? await transaction.get(firestore.collection('anamneses').doc(String(booking.clienteId)))
+        : null;
+    const anamnese = anamneseSnap?.data() as JsonMap | undefined;
+    transaction.update(paymentRef, {
+      mercadoPagoPaymentId: String(providerPayment.id),
+      status,
+      statusCriacao: 'conciliada',
+      statusDetalhe: providerPayment.status_detail || null,
+      ...(providerPayment.status === 'approved' ? { pagoEm: new Date().toISOString() } : {}),
+      ...(providerPayment.status === 'approved' ? { pagoEmIso: new Date().toISOString() } : {}),
+      mercadoPago: {
+        ...(current.mercadoPago as JsonMap),
+        externalReference: bookingId,
+        idempotencyKey: String(
+          (current.mercadoPago as JsonMap | undefined)?.idempotencyKey || current.idempotencyKey,
+        ),
+        mpPaymentId: String(providerPayment.id),
+        mpStatus: providerPayment.status,
+        ...(providerPayment.status_detail ? { mpStatusDetail: providerPayment.status_detail } : {}),
+        transactionAmount: providerPayment.transaction_amount,
+        liveMode: Boolean((current.mercadoPago as JsonMap | undefined)?.liveMode),
+        ...(providerPayment.date_of_expiration
+          ? { dateOfExpiration: providerPayment.date_of_expiration }
+          : {}),
+        ...(providerPayment.status === 'approved'
+          ? { dateApproved: new Date().toISOString() }
+          : {}),
+      },
+      atualizadoEm: FieldValue.serverTimestamp(),
+      updatedAt: new Date().toISOString(),
+    });
+    if (providerPayment.status === 'approved') {
+      if (booking.clienteId === current.clienteId && booking.status === 'pendente') {
+        const bookingPaymentUpdate = getBookingAfterApprovedSignal(booking, anamnese);
+        transaction.update(bookingRef, {
+          cobrancaSinalId: current.id,
+          pagoEm: FieldValue.serverTimestamp(),
+          reservaExpiraEm: FieldValue.delete(),
+          ...(bookingPaymentUpdate || {}),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+  });
+}
+
+async function releaseExpiredBooking(firestore: Firestore, bookingId: string): Promise<boolean> {
+  const bookingRef = firestore.collection('agendamentos').doc(bookingId);
+  const paymentRef = firestore.collection('pagamentos').doc(`mp_${bookingId}`);
+  let released = false;
+
+  await firestore.runTransaction(async (transaction) => {
+    const bookingSnapshot = await transaction.get(bookingRef);
+    const paymentSnapshot = await transaction.get(paymentRef);
+    if (!bookingSnapshot.exists) return;
+    const booking = bookingSnapshot.data() as JsonMap;
+    const payment = paymentSnapshot.exists ? (paymentSnapshot.data() as JsonMap) : null;
+    if (
+      !shouldReleaseExpiredPixReservation({
+        bookingStatus: booking.status,
+        reservaExpiraEm: booking.reservaExpiraEm,
+        paymentStatus: payment?.status,
+        sinalPagoConfirmado: booking.sinalPagoConfirmado,
+      })
+    ) {
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    transaction.update(bookingRef, {
+      status: 'cancelado',
+      motivoCancelamento: 'reserva_pix_expirada',
+      canceladoEm: nowIso,
+      reservaExpiraEm: FieldValue.delete(),
+      updatedAt: nowIso,
+    });
+    if (paymentSnapshot.exists && payment?.status !== 'pago') {
+      transaction.update(paymentRef, {
+        status: 'expirado',
+        statusDetalhe: 'reserva_pix_expirada',
+        atualizadoEm: FieldValue.serverTimestamp(),
+      });
+    }
+    released = true;
+  });
+  return released;
+}
+
+async function refreshPaymentIfExpired(
+  firestore: Firestore,
+  payment: JsonMap,
+  accessToken: string,
+): Promise<void> {
+  const expiration = asExpirationDate(payment.expiraEmIso ?? payment.expiraEm);
+  const mercadoPago = payment.mercadoPago as JsonMap | undefined;
+  const mercadoPagoPaymentId =
+    typeof mercadoPago?.mpPaymentId === 'string'
+      ? mercadoPago.mpPaymentId
+      : payment.mercadoPagoPaymentId;
+  if (
+    !expiration ||
+    expiration.getTime() > Date.now() ||
+    typeof mercadoPagoPaymentId !== 'string'
+  ) {
+    return;
+  }
+  const providerPayment = await getMercadoPagoPayment(mercadoPagoPaymentId, accessToken);
+  await reconcileProviderPayment(firestore, providerPayment);
+}
+
+async function handleGetPayment(
+  request: IncomingMessage,
+  response: ServerResponse,
+  config: ApiConfig,
+  firestore: Firestore,
+  bookingId: string,
+) {
+  const authorization = request.headers.authorization;
+  if (!authorization?.startsWith('Bearer ')) {
+    sendJson(response, 401, { error: 'Sessão Firebase ausente.' });
+    return;
+  }
+  const decoded = await getAuth().verifyIdToken(authorization.slice('Bearer '.length));
+  const paymentSnap = await firestore.collection('pagamentos').doc(`mp_${bookingId}`).get();
+  if (!paymentSnap.exists) {
+    sendJson(response, 404, { error: 'Pagamento não encontrado.' });
+    return;
+  }
+  let payment = paymentSnap.data() as JsonMap;
+  if (payment.clienteId !== decoded.uid) {
+    sendJson(response, 403, { error: 'Pagamento não pertence à sua conta.' });
+    return;
+  }
+  const expiration = asExpirationDate(payment.expiraEmIso ?? payment.expiraEm);
+  if (expiration && expiration.getTime() <= Date.now()) {
+    await refreshPaymentIfExpired(firestore, payment, config.accessToken);
+    const refreshedSnapshot = await firestore.collection('pagamentos').doc(`mp_${bookingId}`).get();
+    payment = refreshedSnapshot.data() as JsonMap;
+    if (payment.status === 'pago') {
+      sendJson(response, 200, {
+        dados: {
+          agendamentoId: bookingId,
+          pagamentoId: payment.id,
+          status: 'pago',
+          valorEmCentavos: payment.valorEmCentavos,
+          expiraEm: payment.expiraEmIso ?? payment.expiraEm,
+        },
+      });
+      return;
+    }
+    await releaseExpiredBooking(firestore, bookingId);
+    sendJson(response, 200, {
+      dados: {
+        agendamentoId: bookingId,
+        pagamentoId: payment.id,
+        status: 'expirado',
+        valorEmCentavos: payment.valorEmCentavos,
+        expiraEm: payment.expiraEmIso ?? payment.expiraEm,
+      },
+    });
+    return;
+  }
+  sendJson(response, 200, {
+    dados: {
+      agendamentoId: bookingId,
+      pagamentoId: payment.id,
+      status: payment.status,
+      valorEmCentavos: payment.valorEmCentavos,
+      qrCode: (payment.dadosCobranca as JsonMap | undefined)?.codigoPixCopiaECola,
+      qrCodeBase64: (payment.dadosCobranca as JsonMap | undefined)?.qrCodeBase64,
+      expiraEm: payment.expiraEmIso ?? payment.expiraEm,
+    },
+  });
+}
+
+async function handleWebhook(
+  request: IncomingMessage,
+  response: ServerResponse,
+  config: ApiConfig,
+  firestore: Firestore,
+  url: URL,
+) {
+  const body = await readJson(request);
+  const dataId = getDataId(url, body);
+  if (
+    !verifyMercadoPagoWebhookSignature({
+      signature:
+        typeof request.headers['x-signature'] === 'string'
+          ? request.headers['x-signature']
+          : undefined,
+      requestId:
+        typeof request.headers['x-request-id'] === 'string'
+          ? request.headers['x-request-id']
+          : undefined,
+      dataId: dataId || undefined,
+      secret: config.webhookSecret,
+    })
+  ) {
+    sendJson(response, 401, { error: 'Assinatura do webhook inválida.' });
+    return;
+  }
+  if (body.type !== 'payment' || !dataId) {
+    sendJson(response, 200, { ok: true });
+    return;
+  }
+
+  const providerPayment = await getMercadoPagoPayment(dataId, config.accessToken);
+  await reconcileProviderPayment(firestore, providerPayment);
+  sendJson(response, 200, { ok: true });
+}
+
+export function createPaymentsApi(config = createConfig(), firestore = initializeFirebaseAdmin()) {
+  return createServer(async (request, response) => {
+    const origin = request.headers.origin;
+    if (origin && config.allowedOrigins.has(origin)) {
+      response.setHeader('Access-Control-Allow-Origin', origin);
+      response.setHeader('Vary', 'Origin');
+      response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    }
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204).end();
+      return;
+    }
+
+    const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+    try {
+      if (request.method === 'GET' && url.pathname === '/health') {
+        sendJson(response, 200, { status: 'ok' });
+        return;
+      }
+      if (request.method === 'POST' && url.pathname === '/api/payments/pix') {
+        await handleCreatePix(request, response, config, firestore);
+        return;
+      }
+      if (request.method === 'POST' && url.pathname === '/api/webhooks/mercadopago') {
+        await handleWebhook(request, response, config, firestore, url);
+        return;
+      }
+      const paymentMatch = url.pathname.match(/^\/api\/payments\/([A-Za-z0-9_-]{1,128})$/);
+      if (request.method === 'GET' && paymentMatch?.[1]) {
+        await handleGetPayment(request, response, config, firestore, paymentMatch[1]);
+        return;
+      }
+      sendJson(response, 404, { error: 'Rota não encontrada.' });
+    } catch (error) {
+      const status =
+        error instanceof Error && error.message.includes('Firebase ID token') ? 401 : 500;
+      sendJson(response, status, {
+        error: status === 401 ? 'Sessão inválida.' : 'Não foi possível processar a solicitação.',
+      });
+    }
+  });
+}
+
+if (process.env.NODE_ENV !== 'test') {
+  const config = createConfig();
+  const firestore = initializeFirebaseAdmin();
+  const server = createPaymentsApi(config, firestore);
+  server.listen(config.port, '0.0.0.0', () => {
+    console.info(`Payments API listening on port ${config.port}`);
+  });
+}

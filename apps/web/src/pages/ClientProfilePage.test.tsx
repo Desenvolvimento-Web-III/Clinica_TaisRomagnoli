@@ -82,6 +82,7 @@ describe('ClientProfilePage', () => {
       data: () => ({
         nome: 'Maria da Silva',
         telefone: '11987654321',
+        cpf: '52998224725',
         preferenciasContato: {
           whatsapp: true,
           email: false,
@@ -98,6 +99,7 @@ describe('ClientProfilePage', () => {
 
     expect(await screen.findByDisplayValue('Maria da Silva')).toBeInTheDocument();
     expect(screen.getByDisplayValue('(11)98765-4321')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('529.982.247-25')).toBeInTheDocument();
     expect(screen.getByDisplayValue('maria@exemplo.com')).toBeInTheDocument();
 
     // Valida switches
@@ -131,15 +133,53 @@ describe('ClientProfilePage', () => {
 
     const nomeInput = await screen.findByLabelText(/nome completo/i);
     const telefoneInput = screen.getByLabelText(/telefone \/ whatsapp/i);
+    const cpfInput = screen.getByLabelText(/^cpf$/i);
     const salvarButton = screen.getByRole('button', { name: /salvar alterações/i });
 
     fireEvent.change(nomeInput, { target: { value: 'Ab' } });
     fireEvent.change(telefoneInput, { target: { value: '12345' } });
+    fireEvent.change(cpfInput, { target: { value: '123' } });
     fireEvent.click(salvarButton);
 
     expect(await screen.findByText('O nome deve ter pelo menos 3 caracteres')).toBeInTheDocument();
     expect(
       screen.getByText('Formato de telefone inválido. Use (XX)XXXXX-XXXX'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Informe um CPF válido.')).toBeInTheDocument();
+  });
+
+  it('permite salvar o perfil sem CPF e mantém o campo pronto para o pagamento Pix', async () => {
+    mockUseOptionalAuth.mockReturnValue({
+      currentUser: {
+        uid: 'client-123',
+        displayName: 'Maria Santos',
+        email: 'maria@exemplo.com',
+      },
+      isAuthReady: true,
+      logout: vi.fn(),
+    });
+
+    vi.mocked(getDoc).mockResolvedValueOnce({
+      exists: () => true,
+      data: () => ({ nome: 'Maria Santos', telefone: '(11)98765-4321', cpf: '' }),
+    } as unknown as ReturnType<typeof getDoc> extends Promise<infer U> ? U : never);
+
+    render(
+      <MemoryRouter initialEntries={['/perfil']}>
+        <ClientProfilePage />
+      </MemoryRouter>,
+    );
+
+    await screen.findByDisplayValue('Maria Santos');
+    fireEvent.click(screen.getByRole('button', { name: /salvar alterações/i }));
+
+    await waitFor(() => {
+      expect(setDoc).toHaveBeenCalledWith(undefined, expect.objectContaining({ cpf: '' }), {
+        merge: true,
+      });
+    });
+    expect(
+      screen.getByText(/necessário para identificar o pagador ao gerar seu Pix/i),
     ).toBeInTheDocument();
   });
 
@@ -159,6 +199,7 @@ describe('ClientProfilePage', () => {
       data: () => ({
         nome: 'Maria Silva',
         telefone: '11988887777',
+        cpf: '',
         preferenciasContato: {
           whatsapp: true,
           email: true,
@@ -175,11 +216,13 @@ describe('ClientProfilePage', () => {
 
     const nomeInput = await screen.findByLabelText(/nome completo/i);
     const telefoneInput = screen.getByLabelText(/telefone \/ whatsapp/i);
+    const cpfInput = screen.getByLabelText(/^cpf$/i);
     const emailSwitch = screen.getByRole('switch', { name: /notificações por e-mail/i });
     const salvarButton = screen.getByRole('button', { name: /salvar alterações/i });
 
     fireEvent.change(nomeInput, { target: { value: 'Maria Santos Silva' } });
     fireEvent.change(telefoneInput, { target: { value: '11912345678' } });
+    fireEvent.change(cpfInput, { target: { value: '52998224725' } });
     fireEvent.click(emailSwitch); // Desativa e-mail
     fireEvent.click(salvarButton);
 
@@ -195,6 +238,7 @@ describe('ClientProfilePage', () => {
       expect.objectContaining({
         nome: 'Maria Santos Silva',
         telefone: '(11)91234-5678',
+        cpf: '52998224725',
         preferenciasContato: {
           whatsapp: true,
           email: false,

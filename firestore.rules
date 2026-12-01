@@ -125,7 +125,7 @@ service cloud.firestore {
     function validClienteProfileUpdate() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return changed.hasOnly([
-          'nome', 'telefone', 'cep', 'email', 'preferenciasContato', 'updatedAt'
+          'nome', 'telefone', 'cep', 'email', 'preferenciasContato', 'updatedAt', 'cpf'
         ])
         && (!changed.hasAny(['nome'])
           || (request.resource.data.nome is string
@@ -138,6 +138,10 @@ service cloud.firestore {
           || (request.resource.data.cep is string
             && (request.resource.data.cep == ''
               || request.resource.data.cep.matches('^[0-9]{5}-?[0-9]{3}$'))))
+        && (!changed.hasAny(['cpf'])
+          || (request.resource.data.cpf is string
+            && (request.resource.data.cpf == ''
+              || request.resource.data.cpf.matches('^[0-9]{11}$'))))
         && (!changed.hasAny(['email'])
           || (request.resource.data.email is string
             && request.resource.data.email.size() <= 254
@@ -283,6 +287,16 @@ service cloud.firestore {
         && data.saldoRestanteEmCentavos == data.valorTotalEmCentavos - data.valorSinalEmCentavos
         && (!data.sinalIsento || data.valorSinalEmCentavos == 0)
         && data.metodoPagamento in ['pix', 'cartao', 'boleto', 'dinheiro', 'presencial']
+        && (data.origem != 'app_cliente'
+          || data.metodoPagamento != 'pix'
+          || data.sinalIsento
+          || ('creditoAgendamentoOrigemId' in data)
+          || validTemporaryBookingExpiration(data))
+        && (data.origem != 'app_cliente'
+          || data.metodoPagamento != 'pix'
+          || data.sinalIsento
+          || ('creditoAgendamentoOrigemId' in data)
+          || validTemporaryBookingExpiration(data))
         && data.keys().hasAll([
           'id', 'clienteId', 'clienteNome', 'servicoId', 'servicoNome', 'duracaoMinutos',
           'valorTotalEmCentavos', 'valorSinalEmCentavos', 'saldoRestanteEmCentavos',
@@ -295,8 +309,16 @@ service cloud.firestore {
           'servicoNome', 'duracaoMinutos', 'valorTotalEmCentavos', 'valorSinalEmCentavos',
           'saldoRestanteEmCentavos', 'dataHoraInicio', 'dataHoraFim', 'intervaloAposMinutos',
           'profissionalId', 'profissionalNome', 'status', 'metodoPagamento', 'origem',
-          'sinalIsento', 'observacoes', 'createdAt', 'updatedAt'
+          'sinalIsento', 'observacoes', 'createdAt', 'updatedAt', 'creditoAgendamentoOrigemId',
+          'reservaExpiraEm'
         ]);
+    }
+
+    function validTemporaryBookingExpiration(data) {
+      return 'reservaExpiraEm' in data
+        && data.reservaExpiraEm is timestamp
+        && data.reservaExpiraEm > request.time
+        && data.reservaExpiraEm <= request.time + duration.value(30, 'm');
     }
 
     // Coleção de clientes cadastrados
@@ -309,8 +331,12 @@ service cloud.firestore {
                     && request.resource.data.role == 'cliente'
                     && request.resource.data.status == 'ativo'
                     && request.resource.data.keys().hasOnly([
-                      'uid', 'nome', 'telefone', 'cep', 'email', 'role', 'status', 'createdAt', 'preferenciasContato'
+                      'uid', 'nome', 'telefone', 'cep', 'email', 'role', 'status', 'createdAt', 'preferenciasContato', 'cpf'
                     ])
+                    && (!('cpf' in request.resource.data)
+                      || (request.resource.data.cpf is string
+                        && (request.resource.data.cpf == ''
+                          || request.resource.data.cpf.matches('^[0-9]{11}$'))))
                     && (!('cep' in request.resource.data)
                       || (request.resource.data.cep is string
                         && request.resource.data.cep.matches('^[0-9]{5}-?[0-9]{3}$')));

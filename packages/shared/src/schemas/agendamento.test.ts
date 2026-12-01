@@ -13,11 +13,16 @@ import {
   obterDataAtualIso,
   verificarReservaExpirada,
   calcularExpiracaoReservaTemporaria,
+  TEMPO_RESERVA_PIX_MINUTOS,
   TEMPO_PADRAO_RESERVA_TEMPORARIA_MINUTOS,
   solicitarReservaTemporariaInputSchema,
 } from './agendamento.js';
 
 describe('Agendamento Schemas e Regras de Negócio (@clinica/shared)', () => {
+  it('mantém a reserva Pix no prazo aprovado de 30 minutos', () => {
+    expect(TEMPO_RESERVA_PIX_MINUTOS).toBe(30);
+  });
+
   describe('solicitarAgendamentoInputSchema', () => {
     it('valida payload correto para solicitação de agendamento pelo cliente', () => {
       const input = {
@@ -440,6 +445,21 @@ describe('Agendamento Schemas e Regras de Negócio (@clinica/shared)', () => {
           agora,
         ),
       ).toBe(false);
+    });
+
+    it('reconhece reserva persistida como Timestamp do Firestore', () => {
+      expect(
+        verificarReservaExpirada(
+          { status: 'pendente', reservaExpiraEm: { toMillis: () => agora.getTime() + 60_000 } },
+          agora,
+        ),
+      ).toBe(false);
+      expect(
+        verificarReservaExpirada(
+          { status: 'pendente', reservaExpiraEm: { toMillis: () => agora.getTime() } },
+          agora,
+        ),
+      ).toBe(true);
     });
 
     it('solicitarReservaTemporariaInputSchema aceita tempoReservaMinutos opcional', () => {

@@ -275,6 +275,35 @@ describe('Security Rules: Permissões de Administradora e Propriedade de Dados d
       );
     });
 
+    it('permite CPF em formato de 11 dígitos no cadastro e recusa outros formatos', async () => {
+      const clientDb = testEnvironment
+        .authenticatedContext('cliente-cpf', { role: 'cliente' })
+        .firestore();
+      const base = {
+        uid: 'cliente-cpf',
+        nome: 'Cliente CPF',
+        telefone: '(11)97777-3333',
+        email: 'cpf@exemplo.com',
+        role: 'cliente',
+        status: 'ativo',
+        createdAt: new Date().toISOString(),
+      };
+
+      await assertSucceeds(
+        clientDb.doc('clientes/cliente-cpf').set({ ...base, cpf: '52998224725' }),
+      );
+      const clientWithInvalidCpf = testEnvironment
+        .authenticatedContext('cliente-cpf-invalido', { role: 'cliente' })
+        .firestore();
+      await assertFails(
+        clientWithInvalidCpf.doc('clientes/cliente-cpf-invalido').set({
+          ...base,
+          uid: 'cliente-cpf-invalido',
+          cpf: '529.982.247-25',
+        }),
+      );
+    });
+
     it('bloqueia criação de cadastro por visitante não autenticado', async () => {
       const unauthDb = testEnvironment.unauthenticatedContext().firestore();
 
@@ -563,6 +592,82 @@ describe('Security Rules: Permissões de Administradora e Propriedade de Dados d
   });
 
   describe('Propriedade do Cliente e Permissões de Agendamentos (/agendamentos/{agendamentoId})', () => {
+    it('exige vencimento de reserva Pix válido, limitado a 30 minutos', async () => {
+      await testEnvironment.withSecurityRulesDisabled(async (context) => {
+        await context
+          .firestore()
+          .doc('anamneses/cliente-joao')
+          .set({ consentimentoConfirmado: true });
+        await context.firestore().doc('servicos/serv-relaxante').set({
+          active: true,
+          name: 'Massagem Relaxante',
+        });
+      });
+
+      const ownerDb = testEnvironment
+        .authenticatedContext('cliente-joao', { role: 'cliente' })
+        .firestore();
+      const agora = Date.now();
+      const reservaBase = {
+        clienteId: 'cliente-joao',
+        clienteNome: 'João Silva',
+        clienteEmail: 'joao@exemplo.com',
+        clienteTelefone: '(11)99999-1111',
+        servicoId: 'serv-relaxante',
+        servicoNome: 'Massagem Relaxante',
+        duracaoMinutos: 60,
+        valorTotalEmCentavos: 18000,
+        valorSinalEmCentavos: 5400,
+        saldoRestanteEmCentavos: 12600,
+        dataHoraInicio: '2026-12-15T14:00:00.000Z',
+        dataHoraFim: '2026-12-15T15:00:00.000Z',
+        intervaloAposMinutos: 30,
+        profissionalId: 'prof-tais-romagnoli',
+        profissionalNome: 'Tais Romagnoli',
+        status: 'pendente',
+        metodoPagamento: 'pix',
+        origem: 'app_cliente',
+        sinalIsento: false,
+        createdAt: new Date(agora).toISOString(),
+        updatedAt: new Date(agora).toISOString(),
+      };
+
+      await assertSucceeds(
+        ownerDb.doc('agendamentos/ag-valid-expiration').set({
+          ...reservaBase,
+          id: 'ag-valid-expiration',
+          reservaExpiraEm: new Date(agora + 29 * 60_000),
+        }),
+      );
+      await assertSucceeds(
+        ownerDb.doc('agendamentos/ag-card-without-expiration').set({
+          ...reservaBase,
+          id: 'ag-card-without-expiration',
+          metodoPagamento: 'cartao',
+        }),
+      );
+      await assertFails(
+        ownerDb.doc('agendamentos/ag-missing-expiration').set({
+          ...reservaBase,
+          id: 'ag-missing-expiration',
+        }),
+      );
+      await assertFails(
+        ownerDb.doc('agendamentos/ag-long-expiration').set({
+          ...reservaBase,
+          id: 'ag-long-expiration',
+          reservaExpiraEm: new Date(agora + 31 * 60_000),
+        }),
+      );
+      await assertFails(
+        ownerDb.doc('agendamentos/ag-string-expiration').set({
+          ...reservaBase,
+          id: 'ag-string-expiration',
+          reservaExpiraEm: new Date(agora + 10 * 60_000).toISOString(),
+        }),
+      );
+    });
+
     it('permite leitura individual (get) para o cliente dono do agendamento', async () => {
       const ownerDb = testEnvironment
         .authenticatedContext('cliente-joao', { role: 'cliente' })
