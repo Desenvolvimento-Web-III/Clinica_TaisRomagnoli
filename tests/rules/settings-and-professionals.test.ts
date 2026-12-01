@@ -50,20 +50,44 @@ describe('Regras de Segurança para Configurações, Profissionais e Serviços',
     await assertFails(clientProfRef.set({ nome: 'Invasor' }));
   });
 
-  it('permite leitura pública de serviços e restringe gravação para usuários não autenticados', async () => {
+  it('mantém o catálogo público para leitura e limita toda alteração de serviço à administradora', async () => {
     const unauthenticatedDb = testEnvironment.unauthenticatedContext().firestore();
     const serviceRef = unauthenticatedDb.doc('servicos/massagem-relaxante');
 
     // Leitura pública liberada para catálogo de serviços
     await assertSucceeds(serviceRef.get());
 
-    // Escrita bloqueada para visitantes não autenticados
-    await assertFails(serviceRef.set({ name: 'Serviço Não Autorizado' }));
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc('servicos/massagem-relaxante').set({
+        name: 'Massagem Relaxante',
+        active: true,
+        priceInCents: 18000,
+      });
+    });
 
-    // Escrita permitida para usuário autenticado (admin)
-    const adminDb = testEnvironment.authenticatedContext('admin-user').firestore();
+    // Clientes podem consultar o catálogo para agendar, mas não podem criar,
+    // alterar preço/estado, nem excluir serviços.
+    const clientDb = testEnvironment
+      .authenticatedContext('cliente-qualquer', { role: 'cliente' })
+      .firestore();
+    const clientServiceRef = clientDb.doc('servicos/massagem-relaxante');
+    await assertSucceeds(clientServiceRef.get());
+    await assertFails(
+      clientDb.doc('servicos/novo-servico').set({ name: 'Serviço Não Autorizado' }),
+    );
+    await assertFails(clientServiceRef.update({ priceInCents: 1 }));
+    await assertFails(clientServiceRef.update({ active: false }));
+    await assertFails(clientServiceRef.delete());
+
+    // Apenas uma sessão com papel administrativo pode gerir o catálogo.
+    const adminDb = testEnvironment
+      .authenticatedContext('admin-user', { role: 'admin' })
+      .firestore();
     const adminServiceRef = adminDb.doc('servicos/novo-servico');
     await assertSucceeds(adminServiceRef.set({ name: 'Novo Serviço', active: true }));
+    await assertSucceeds(adminServiceRef.update({ name: 'Serviço alterado', priceInCents: 19000 }));
+    await assertSucceeds(adminServiceRef.update({ active: false }));
+    await assertSucceeds(adminServiceRef.delete());
   });
 
   it('impede criação ou modificação de usuário com privilégio administrativo direto pelo cliente', async () => {

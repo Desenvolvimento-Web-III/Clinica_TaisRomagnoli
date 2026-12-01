@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { updateProfile } from 'firebase/auth';
+import { updateProfile, verifyBeforeUpdateEmail } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { z } from 'zod';
 import { AppShell } from '@/components/ui/AppShell';
@@ -24,15 +24,24 @@ const profileSchema = z.object({
     .string()
     .min(1, 'O telefone é obrigatório')
     .regex(/^\(\d{2}\)\d{5}-\d{4}$/, 'Formato de telefone inválido. Use (XX)XXXXX-XXXX'),
+  cep: z
+    .string()
+    .refine((value) => value === '' || /^\d{5}-?\d{3}$/.test(value), 'Informe um CEP válido.'),
+  email: z.string().trim().email('Informe um e-mail válido.'),
 });
 
-type ProfileErrors = Partial<Record<'nome' | 'telefone', string>>;
+type ProfileErrors = Partial<Record<'nome' | 'telefone' | 'cep' | 'email', string>>;
 
 function formatTelefone(value: string): string {
   const cleaned = value.replace(/\D/g, '').slice(0, 11);
   if (cleaned.length <= 2) return cleaned ? `(${cleaned}` : '';
   if (cleaned.length <= 7) return `(${cleaned.slice(0, 2)})${cleaned.slice(2)}`;
   return `(${cleaned.slice(0, 2)})${cleaned.slice(2, 7)}-${cleaned.slice(7)}`;
+}
+
+function formatCep(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 8);
+  return digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
 }
 
 const defaultPreferences: ContactPreferences = {
@@ -50,6 +59,8 @@ export function ClientProfilePage() {
 
   const [nome, setNome] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [cep, setCep] = useState('');
+  const [email, setEmail] = useState(currentUser?.email || '');
   const [preferencias, setPreferencias] = useState<ContactPreferences>(defaultPreferences);
   const [recorrencia, setRecorrencia] = useState<ClientRecorrenciaData | null>(null);
   const [errors, setErrors] = useState<ProfileErrors>({});
@@ -86,6 +97,17 @@ export function ClientProfilePage() {
           const data = snapshot.data();
           if (data.nome) setNome(data.nome);
           if (data.telefone) setTelefone(formatTelefone(data.telefone));
+          setCep(formatCep(typeof data.cep === 'string' ? data.cep : ''));
+          setEmail(currentUser?.email || (typeof data.email === 'string' ? data.email : ''));
+
+          // After Firebase Auth confirms an email change, sync its verified address to the client record.
+          if (currentUser?.email && currentUser.emailVerified && data.email !== currentUser.email) {
+            await setDoc(
+              clientDocRef,
+              { email: currentUser.email, updatedAt: new Date().toISOString() },
+              { merge: true },
+            );
+          }
           if (data.preferenciasContato) {
             setPreferencias({
               whatsapp: data.preferenciasContato.whatsapp ?? true,
@@ -153,6 +175,12 @@ export function ClientProfilePage() {
     }
   };
 
+  const handleCepChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const formatted = formatCep(e.target.value);
+    setCep(formatted);
+    if (errors.cep) setErrors((curr) => ({ ...curr, cep: undefined }));
+  };
+
   const handlePreferenceToggle = (key: keyof ContactPreferences) => {
     setPreferencias((curr) => ({ ...curr, [key]: !curr[key] }));
   };
@@ -162,7 +190,7 @@ export function ClientProfilePage() {
     setSuccessMessage(null);
     setErrorMessage(null);
 
-    const result = profileSchema.safeParse({ nome, telefone });
+    const result = profileSchema.safeParse({ nome, telefone, cep, email });
     if (!result.success) {
       const fieldErrors: ProfileErrors = {};
       result.error.issues.forEach((issue) => {
@@ -183,10 +211,18 @@ export function ClientProfilePage() {
     try {
       const cleanNome = nome.trim();
       const cleanTelefone = telefone.trim();
+      const cleanCep = cep.trim();
+      const cleanEmail = email.trim().toLowerCase();
+      const emailMudou = cleanEmail !== (currentUser.email || '').trim().toLowerCase();
 
       // Atualiza o perfil no Firebase Auth
       if (auth?.currentUser) {
         await updateProfile(auth.currentUser, { displayName: cleanNome });
+        if (emailMudou) {
+          await verifyBeforeUpdateEmail(auth.currentUser, cleanEmail);
+        }
+      } else if (emailMudou) {
+        throw new Error('Faça login novamente para solicitar a troca do e-mail.');
       }
 
       // Atualiza o cadastro do cliente no Firestore
@@ -197,6 +233,7 @@ export function ClientProfilePage() {
           {
             nome: cleanNome,
             telefone: cleanTelefone,
+            cep: cleanCep,
             preferenciasContato: preferencias,
             updatedAt: new Date().toISOString(),
           },
@@ -204,9 +241,22 @@ export function ClientProfilePage() {
         );
       }
 
-      setSuccessMessage('Perfil e preferências atualizados com sucesso!');
-    } catch {
-      setErrorMessage('Não foi possível salvar as alterações. Tente novamente mais tarde.');
+      setSuccessMessage(
+        emailMudou
+          ? 'Dados salvos. Confirme a troca pelo link enviado ao novo e-mail; o endereço de login muda após a confirmação.'
+          : 'Perfil e preferências atualizados com sucesso!',
+      );
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      setErrorMessage(
+        code === 'auth/requires-recent-login'
+          ? 'Para trocar o e-mail, saia e entre novamente e tente de novo.'
+          : code === 'auth/email-already-in-use'
+            ? 'Este e-mail já está sendo usado por outra conta.'
+            : error instanceof Error && error.message.includes('Faça login novamente')
+              ? error.message
+              : 'Não foi possível salvar as alterações. Tente novamente mais tarde.',
+      );
     } finally {
       setSaving(false);
     }
@@ -447,26 +497,85 @@ export function ClientProfilePage() {
                     )}
                   </div>
 
-                  {/* E-mail (somente leitura) */}
                   <div>
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <label
-                        htmlFor="profile-email"
-                        className="block text-sm font-medium text-[var(--color-text-secondary)]"
+                    <label
+                      htmlFor="profile-cep"
+                      className="mb-1.5 block text-sm font-medium text-[var(--color-text-secondary)]"
+                    >
+                      CEP
+                    </label>
+                    <input
+                      id="profile-cep"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="postal-code"
+                      maxLength={9}
+                      disabled={saving}
+                      value={cep}
+                      onChange={handleCepChange}
+                      placeholder="00000-000"
+                      aria-invalid={Boolean(errors.cep)}
+                      aria-describedby={errors.cep ? 'cep-error' : undefined}
+                      className={`min-h-11 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[var(--color-text-primary)] transition-colors placeholder:text-[var(--color-icon-muted)] disabled:bg-[var(--color-canvas-neutral)] ${
+                        errors.cep
+                          ? 'border-[var(--color-error-border)]'
+                          : 'border-[var(--color-border-default)] hover:border-[var(--color-brand-primary)]'
+                      }`}
+                    />
+                    {errors.cep && (
+                      <p
+                        id="cep-error"
+                        role="alert"
+                        className="mt-1.5 text-xs font-medium text-[var(--color-error-text)]"
                       >
-                        E-mail de Login
-                      </label>
-                      <span className="text-xs text-[var(--color-text-secondary)]">
-                        Somente leitura
-                      </span>
-                    </div>
+                        {errors.cep}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* E-mail de acesso */}
+                  <div>
+                    <label
+                      htmlFor="profile-email"
+                      className="mb-1.5 block text-sm font-medium text-[var(--color-text-secondary)]"
+                    >
+                      E-mail de Login
+                    </label>
                     <input
                       id="profile-email"
                       type="email"
-                      disabled
-                      value={currentUser?.email || ''}
-                      className="min-h-11 w-full rounded-xl border border-[var(--color-border-default)] bg-[var(--color-canvas-neutral)] px-3.5 py-2.5 text-sm text-[var(--color-text-secondary)]"
+                      autoComplete="email"
+                      disabled={saving}
+                      value={email}
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                        if (errors.email) setErrors((curr) => ({ ...curr, email: undefined }));
+                      }}
+                      aria-invalid={Boolean(errors.email)}
+                      aria-describedby={errors.email ? 'email-error' : 'email-help'}
+                      className={`min-h-11 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[var(--color-text-primary)] ${
+                        errors.email
+                          ? 'border-[var(--color-error-border)]'
+                          : 'border-[var(--color-border-default)] hover:border-[var(--color-brand-primary)]'
+                      }`}
                     />
+                    {errors.email ? (
+                      <p
+                        id="email-error"
+                        role="alert"
+                        className="mt-1.5 text-xs font-medium text-[var(--color-error-text)]"
+                      >
+                        {errors.email}
+                      </p>
+                    ) : (
+                      <p
+                        id="email-help"
+                        className="mt-1.5 text-xs text-[var(--color-text-secondary)]"
+                      >
+                        A troca do e-mail de login só será concluída após confirmar a mensagem
+                        enviada ao novo endereço.
+                      </p>
+                    )}
                   </div>
                 </div>
               </section>

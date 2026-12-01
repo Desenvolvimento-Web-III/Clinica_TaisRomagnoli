@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { ClientProfilePage } from './ClientProfilePage';
-import { updateProfile } from 'firebase/auth';
+import { updateProfile, verifyBeforeUpdateEmail } from 'firebase/auth';
 import { getDoc, setDoc } from 'firebase/firestore';
 
 const mockUseOptionalAuth = vi.fn();
@@ -25,6 +25,7 @@ vi.mock('@/lib/firebase', () => ({
 
 vi.mock('firebase/auth', () => ({
   updateProfile: vi.fn(),
+  verifyBeforeUpdateEmail: vi.fn(),
 }));
 
 vi.mock('firebase/firestore', () => ({
@@ -205,6 +206,56 @@ describe('ClientProfilePage', () => {
 
     expect(
       await screen.findByText('Perfil e preferências atualizados com sucesso!'),
+    ).toBeInTheDocument();
+  });
+
+  it('permite editar o CEP e exige confirmação antes de trocar o e-mail de login', async () => {
+    mockUseOptionalAuth.mockReturnValue({
+      currentUser: {
+        uid: 'client-123',
+        displayName: 'Maria Silva',
+        email: 'maria@exemplo.com',
+        emailVerified: true,
+      },
+      isAuthReady: true,
+      logout: vi.fn(),
+    });
+    vi.mocked(getDoc).mockResolvedValueOnce({
+      exists: () => true,
+      data: () => ({
+        nome: 'Maria Silva',
+        telefone: '11988887777',
+        cep: '01001000',
+        email: 'maria@exemplo.com',
+      }),
+    } as unknown as ReturnType<typeof getDoc> extends Promise<infer U> ? U : never);
+
+    render(
+      <MemoryRouter initialEntries={['/perfil']}>
+        <ClientProfilePage />
+      </MemoryRouter>,
+    );
+
+    const cepInput = await screen.findByLabelText('CEP');
+    const emailInput = screen.getByLabelText('E-mail de Login');
+    fireEvent.change(cepInput, { target: { value: '01310100' } });
+    fireEvent.change(emailInput, { target: { value: 'maria.nova@exemplo.com' } });
+    fireEvent.click(screen.getByRole('button', { name: /salvar alterações/i }));
+
+    await waitFor(() => {
+      expect(verifyBeforeUpdateEmail).toHaveBeenCalledWith(
+        expect.anything(),
+        'maria.nova@exemplo.com',
+      );
+    });
+    expect(setDoc).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ cep: '01310-100' }),
+      { merge: true },
+    );
+    expect(setDoc.mock.calls.at(-1)?.[1]).not.toHaveProperty('email');
+    expect(
+      await screen.findByText(/confirme a troca pelo link enviado ao novo e-mail/i),
     ).toBeInTheDocument();
   });
 
