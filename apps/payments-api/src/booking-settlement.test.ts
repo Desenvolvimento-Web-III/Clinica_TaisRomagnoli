@@ -3,8 +3,12 @@ import { getBookingAfterApprovedSignal } from './booking-settlement.js';
 
 describe('liquidação do sinal no agendamento', () => {
   it('confirma após pagamento aprovado quando não há liberação médica pendente', () => {
-    expect(getBookingAfterApprovedSignal({ status: 'pendente' }, undefined)).toEqual({
+    expect(
+      getBookingAfterApprovedSignal({ status: 'pendente', valorSinalEmCentavos: 150 }, undefined),
+    ).toEqual({
       sinalPagoConfirmado: true,
+      statusPagamento: 'pago',
+      valorSinalPagoEmCentavos: 150,
       status: 'confirmado',
     });
   });
@@ -12,27 +16,43 @@ describe('liquidação do sinal no agendamento', () => {
   it('registra o pagamento mas mantém o agendamento pendente até liberação médica', () => {
     expect(
       getBookingAfterApprovedSignal(
-        { status: 'pendente' },
+        { status: 'pendente', valorSinalEmCentavos: 150 },
         { exigeLiberacaoMedica: true, liberacaoMedicaAprovada: false },
       ),
-    ).toEqual({ sinalPagoConfirmado: true, aguardandoLiberacaoMedica: true });
+    ).toEqual({
+      sinalPagoConfirmado: true,
+      statusPagamento: 'pago',
+      valorSinalPagoEmCentavos: 150,
+      aguardandoLiberacaoMedica: true,
+    });
   });
 
   it('confirma se a liberação já foi aprovada antes do webhook do pagamento', () => {
     expect(
       getBookingAfterApprovedSignal(
-        { status: 'pendente' },
+        { status: 'pendente', valorSinalEmCentavos: 150 },
         { exigeLiberacaoMedica: true, liberacaoMedicaAprovada: true },
       ),
     ).toEqual({
       sinalPagoConfirmado: true,
+      statusPagamento: 'pago',
+      valorSinalPagoEmCentavos: 150,
       status: 'confirmado',
       aguardandoLiberacaoMedica: false,
     });
   });
 
-  it('não altera agendamento cancelado ou já confirmado', () => {
-    expect(getBookingAfterApprovedSignal({ status: 'cancelado' }, undefined)).toBeNull();
-    expect(getBookingAfterApprovedSignal({ status: 'confirmado' }, undefined)).toBeNull();
+  it('marca o sinal como pago sem reabrir nem mudar o status de um agendamento já resolvido', () => {
+    expect(
+      getBookingAfterApprovedSignal(
+        { status: 'confirmado', valorSinalEmCentavos: 150 },
+        undefined,
+        150,
+      ),
+    ).toEqual({
+      sinalPagoConfirmado: true,
+      statusPagamento: 'pago',
+      valorSinalPagoEmCentavos: 150,
+    });
   });
 });

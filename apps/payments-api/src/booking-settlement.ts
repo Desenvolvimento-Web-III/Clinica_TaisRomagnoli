@@ -3,8 +3,19 @@ type JsonMap = Record<string, unknown>;
 export function getBookingAfterApprovedSignal(
   booking: JsonMap,
   anamnese: JsonMap | undefined,
+  paidAmountInCents?: number,
 ): JsonMap | null {
-  if (booking.status !== 'pendente') return null;
+  const paymentFields: JsonMap = {
+    sinalPagoConfirmado: true,
+    statusPagamento: 'pago',
+    valorSinalPagoEmCentavos:
+      paidAmountInCents ??
+      (typeof booking.valorSinalEmCentavos === 'number' ? booking.valorSinalEmCentavos : undefined),
+  };
+  if (paymentFields.valorSinalPagoEmCentavos === undefined) {
+    delete paymentFields.valorSinalPagoEmCentavos;
+  }
+  if (booking.status !== 'pendente') return paymentFields;
 
   const requiresMedicalRelease =
     booking.exigeLiberacaoMedica === true || anamnese?.exigeLiberacaoMedica === true;
@@ -12,7 +23,7 @@ export function getBookingAfterApprovedSignal(
   const canConfirm = !requiresMedicalRelease || medicalReleaseApproved;
 
   return {
-    sinalPagoConfirmado: true,
+    ...paymentFields,
     ...(canConfirm
       ? {
           status: 'confirmado',

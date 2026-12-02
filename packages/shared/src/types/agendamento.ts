@@ -35,6 +35,8 @@ export interface Agendamento {
   /** Estado confirmado pelo backend/provedor; não deve ser inferido do status do agendamento. */
   statusPagamento?: 'pendente' | 'pago' | 'recusado' | 'cancelado' | 'estornado' | 'expirado';
   valorSinalPagoEmCentavos?: number;
+  /** Confirmação legada mantida para conciliação e migração de pagamentos existentes. */
+  sinalPagoConfirmado?: boolean;
   metodoPagamento: MetodoPagamento;
   origem: OrigemAgendamento;
   sinalIsento: boolean;

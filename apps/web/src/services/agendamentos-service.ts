@@ -45,6 +45,14 @@ export function mapBackendAgendamentoToUi(item: SharedAgendamento): UiAgendament
   else if (item.status === 'concluido') statusUi = 'concluido';
   else statusUi = 'pendente';
 
+  const sinalPagoConfirmado = item.sinalPagoConfirmado === true;
+  const statusPagamento = item.sinalIsento
+    ? 'isento'
+    : sinalPagoConfirmado
+      ? 'pago'
+      : (item.statusPagamento ?? 'pendente');
+  const sinalPago = statusPagamento === 'pago' && !item.sinalIsento;
+
   return {
     id: item.id,
     clienteId: item.clienteId,
@@ -58,11 +66,8 @@ export function mapBackendAgendamentoToUi(item: SharedAgendamento): UiAgendament
     dataFormatada: `${diaSemana}, ${dia} ${mes}`,
     horarioFormatado: `${horaInicio} - ${horaFim}`,
     valorTotal: item.valorTotalEmCentavos / 100,
-    statusPagamento: item.statusPagamento ?? (item.sinalIsento ? 'isento' : 'pendente'),
-    sinalPago:
-      (item.statusPagamento === 'pago' && !item.sinalIsento
-        ? (item.valorSinalPagoEmCentavos ?? item.valorSinalEmCentavos)
-        : 0) / 100,
+    statusPagamento,
+    sinalPago: (sinalPago ? (item.valorSinalPagoEmCentavos ?? item.valorSinalEmCentavos) : 0) / 100,
     status: statusUi,
     imagemUrl: resolveLocalServiceImage(item.servicoId, item.servicoNome),
     observacao: item.observacoes,

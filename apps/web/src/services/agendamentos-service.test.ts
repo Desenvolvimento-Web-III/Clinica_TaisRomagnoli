@@ -96,6 +96,18 @@ describe('agendamentos-service', () => {
     expect(ui.observacao).toBe('Preferência por óleo neutro');
   });
 
+  it('reconhece como pago um agendamento legado confirmado pelo webhook', () => {
+    const ui = mapBackendAgendamentoToUi({
+      ...agendamentoMock,
+      statusPagamento: 'pendente',
+      sinalPagoConfirmado: true,
+      valorSinalPagoEmCentavos: 150,
+    });
+
+    expect(ui.statusPagamento).toBe('pago');
+    expect(ui.sinalPago).toBe(1.5);
+  });
+
   it('getFunctionsBaseUrl respeita a configuração Firebase e só usa emuladores quando configurados', () => {
     const projectId = environment.firebase?.projectId || 'demo-clinica-local';
     if (!environment.firebase?.projectId) {
