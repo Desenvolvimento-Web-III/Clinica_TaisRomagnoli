@@ -715,6 +715,48 @@ describe('Agendamentos Service (Functions Backend)', () => {
   });
 
   describe('alterarAgendamentoExistente', () => {
+    it('mantém o sinal já pago e a cobrança associados ao mesmo agendamento', async () => {
+      const agendamento = await solicitarAgendamentoComConfigTeste(
+        {
+          servicoId: 'shiatsu',
+          servicoNome: 'Shiatsu Express',
+          duracaoMinutos: 45,
+          valorTotalEmCentavos: 15000,
+          dataHoraInicio: '2026-10-22T09:00:00.000Z',
+          metodoPagamento: 'pix' as const,
+        },
+        clienteUser,
+        repo,
+      );
+      const pagamentoConfirmado = {
+        ...agendamento,
+        status: 'confirmado' as const,
+        statusPagamento: 'pago' as const,
+        valorSinalPagoEmCentavos: 4500,
+        sinalPagoConfirmado: true,
+        cobrancaSinalId: 'mp-payment-123',
+      };
+      await repo.atualizar(pagamentoConfirmado);
+
+      const alterado = await alterarAgendamentoComConfigTeste(
+        {
+          agendamentoId: agendamento.id,
+          novaDataHoraInicio: '2026-10-22T15:00:00.000Z',
+        },
+        clienteUser,
+        repo,
+        notifRepo,
+        new Date('2026-10-21T09:00:00.000Z'),
+      );
+
+      expect(alterado.id).toBe(agendamento.id);
+      expect(alterado.dataHoraInicio).toBe('2026-10-22T15:00:00.000Z');
+      expect(alterado.statusPagamento).toBe('pago');
+      expect(alterado.valorSinalPagoEmCentavos).toBe(4500);
+      expect(alterado.sinalPagoConfirmado).toBe(true);
+      expect(alterado.cobrancaSinalId).toBe('mp-payment-123');
+    });
+
     it('altera data/horário do agendamento com sucesso e dispara notificação de alteração', async () => {
       const agendamento = await solicitarAgendamentoComConfigTeste(
         {
