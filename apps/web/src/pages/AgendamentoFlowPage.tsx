@@ -1,10 +1,11 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import {
   avaliarBloqueioContraindicacao,
   type HorariosFuncionamento,
   type ResultadoAvaliacaoContraindicacao,
+  type Agendamento as SharedAgendamento,
 } from '@clinica/shared';
 import { subscribeToServicesFromFirestore } from '@/features/services/service-firestore-repository';
 import type { Service } from '@/features/services/types';
@@ -16,22 +17,25 @@ import { PixQrCode } from '@/features/agendamentos/components/PixQrCode';
 import {
   mapBackendAgendamentoToUi,
   criarAgendamentoFirestore,
+  listarCreditosSinalDisponiveis,
 } from '@/services/agendamentos-service';
 import { obterFichaAnamneseApi } from '@/services/anamnese-service';
 import { fichaAnamneseSchema } from '@/features/anamnese/schemas/anamnese-schema';
 import {
+  consultarPixMercadoPago,
+  solicitarPixMercadoPago,
+  verificarCpfPerfilParaPix,
+  type PixPaymentData,
+} from '@/services/mercado-pago-pix-service';
+import {
+  clearPendingPixBooking,
+  readPendingPixBooking,
+  savePendingPixBooking,
+} from '@/services/pending-pix-booking';
+import {
   buscarHorariosFuncionamento,
   consultarHorariosDisponiveis,
 } from '@/services/horarios-service';
-import {
-  maskCardNumber,
-  maskCardExpiry,
-  maskCardCvv,
-  maskCardHolderName,
-  detectCardBrand,
-  validateCreditCardForm,
-  type CardValidationErrors,
-} from '@/features/agendamentos/utils/payment-formatters';
 import type { Agendamento } from '@/features/agendamentos/types/agendamento';
 
 const configuracaoHorariosVazia: HorariosFuncionamento = {
@@ -46,7 +50,6 @@ const configuracaoHorariosVazia: HorariosFuncionamento = {
 };
 
 type FlowStep = 'calendario' | 'confirmacao' | 'pagamento' | 'concluido';
-type MetodoPagamento = 'pix' | 'cartao' | 'boleto';
 
 function calcularFimHorario(inicio: string, duracaoMin: number) {
   const parts = inicio.split(':');
@@ -88,21 +91,29 @@ export function AgendamentoFlowPage() {
   // Estados do fluxo
   const [step, setStep] = useState<FlowStep>('calendario');
   const nomeCliente = currentUser ? getUserDisplayName(currentUser) : 'Entre na sua conta';
-  const [configuracaoHorarios, setConfiguracaoHorarios] = useState<HorariosFuncionamento>(configuracaoHorariosVazia);
+  const [configuracaoHorarios, setConfiguracaoHorarios] =
+    useState<HorariosFuncionamento>(configuracaoHorariosVazia);
   const [dataSelecionada, setDataSelecionada] = useState<string>('');
   const [horarioSelecionado, setHorarioSelecionado] = useState<string>('');
   const [horariosBackendState, setHorariosBackendState] = useState<{
     key: string;
     slots: string[];
   } | null>(null);
-  const [metodoPagamento, setMetodoPagamento] = useState<MetodoPagamento>('pix');
   const [novoAgendamentoCriado, setNovoAgendamentoCriado] = useState<Agendamento | null>(null);
+  const [agendamentoAguardandoPix, setAgendamentoAguardandoPix] = useState<Agendamento | null>(
+    null,
+  );
+  const [pixPayment, setPixPayment] = useState<PixPaymentData | null>(null);
+  const [consultandoPagamento, setConsultandoPagamento] = useState(false);
   const [remoteAvaliacaoState, setRemoteAvaliacaoState] = useState<{
     uid: string;
     avaliacao: ResultadoAvaliacaoContraindicacao;
   } | null>(null);
   const [submittingAgendamento, setSubmittingAgendamento] = useState(false);
   const [erroAgendamento, setErroAgendamento] = useState<string | null>(null);
+  const [creditosSinal, setCreditosSinal] = useState<SharedAgendamento[]>([]);
+  const [creditoSelecionadoId, setCreditoSelecionadoId] = useState('');
+  const [creditoRestanteFinalEmCentavos, setCreditoRestanteFinalEmCentavos] = useState(0);
   const [configuracaoHorariosCarregada, setConfiguracaoHorariosCarregada] = useState(false);
   const [erroDisponibilidade, setErroDisponibilidade] = useState<string | null>(null);
   const [anamneseCompleta, setAnamneseCompleta] = useState<boolean | null>(null);
@@ -115,28 +126,29 @@ export function AgendamentoFlowPage() {
         setConfiguracaoHorarios(configuracao);
         setConfiguracaoHorariosCarregada(true);
         setDataSelecionada((atual) => {
-        const dataAtual = new Date(`${atual}T12:00:00`);
-        const diaAtualEstaAberto = configuracao.dias.some(
-          (dia) => dia.dia === dataAtual.getDay() && dia.ativo && dia.turnos.length > 0,
-        );
-        if (atual >= hojeIsoLocal() && diaAtualEstaAberto) return atual;
-
-        const proximaData = new Date();
-        if (proximaData.getHours() >= 18) proximaData.setDate(proximaData.getDate() + 1);
-        for (let i = 0; i < 14; i += 1) {
-          const diaAberto = configuracao.dias.some(
-            (dia) => dia.dia === proximaData.getDay() && dia.ativo && dia.turnos.length > 0,
+          const dataAtual = new Date(`${atual}T12:00:00`);
+          const diaAtualEstaAberto = configuracao.dias.some(
+            (dia) => dia.dia === dataAtual.getDay() && dia.ativo && dia.turnos.length > 0,
           );
-          if (diaAberto) {
-            return `${proximaData.getFullYear()}-${String(proximaData.getMonth() + 1).padStart(2, '0')}-${String(proximaData.getDate()).padStart(2, '0')}`;
+          if (atual >= hojeIsoLocal() && diaAtualEstaAberto) return atual;
+
+          const proximaData = new Date();
+          if (proximaData.getHours() >= 18) proximaData.setDate(proximaData.getDate() + 1);
+          for (let i = 0; i < 14; i += 1) {
+            const diaAberto = configuracao.dias.some(
+              (dia) => dia.dia === proximaData.getDay() && dia.ativo && dia.turnos.length > 0,
+            );
+            if (diaAberto) {
+              return `${proximaData.getFullYear()}-${String(proximaData.getMonth() + 1).padStart(2, '0')}-${String(proximaData.getDate()).padStart(2, '0')}`;
+            }
+            proximaData.setDate(proximaData.getDate() + 1);
           }
-          proximaData.setDate(proximaData.getDate() + 1);
-        }
-        return atual;
+          return atual;
         });
       })
       .catch(() => {
-        if (ativo) setErroDisponibilidade('A clínica ainda não configurou os horários de funcionamento.');
+        if (ativo)
+          setErroDisponibilidade('A clínica ainda não configurou os horários de funcionamento.');
       });
     return () => {
       ativo = false;
@@ -150,20 +162,45 @@ export function AgendamentoFlowPage() {
     }
 
     let ativo = true;
-    void obterFichaAnamneseApi(uid).then((res) => {
-      if (!ativo) return;
-      const completa = Boolean(
-        res.sucesso && res.dados && fichaAnamneseSchema.safeParse(res.dados).success,
-      );
-      setAnamneseCompleta(completa);
-      if (completa && res.dados) {
-        setRemoteAvaliacaoState({
-          uid,
-          avaliacao: avaliarBloqueioContraindicacao(res.dados),
-        });
+    void obterFichaAnamneseApi(uid)
+      .then((res) => {
+        if (!ativo) return;
+        const completa = Boolean(
+          res.sucesso && res.dados && fichaAnamneseSchema.safeParse(res.dados).success,
+        );
+        setAnamneseCompleta(completa);
+        if (completa && res.dados) {
+          setRemoteAvaliacaoState({
+            uid,
+            avaliacao: avaliarBloqueioContraindicacao(res.dados),
+          });
+        }
+      })
+      .catch(() => {
+        if (ativo) setAnamneseCompleta(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [currentUser?.uid]);
+
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    let ativo = true;
+    void Promise.resolve().then(async () => {
+      if (!uid) {
+        if (ativo) {
+          setCreditosSinal([]);
+          setCreditoSelecionadoId('');
+        }
+        return;
       }
-    }).catch(() => {
-      if (ativo) setAnamneseCompleta(false);
+      try {
+        const creditos = await listarCreditosSinalDisponiveis(uid);
+        if (ativo) setCreditosSinal(creditos);
+      } catch {
+        if (ativo) setCreditosSinal([]);
+      }
     });
     return () => {
       ativo = false;
@@ -210,21 +247,18 @@ export function AgendamentoFlowPage() {
   }, [dataSelecionada, selectedServiceId, duracaoAtual, horariosQueryKey, servicoAtual]);
 
   const horariosDisponiveis =
-    horariosBackendState?.key === horariosQueryKey
-      ? horariosBackendState.slots
-      : [];
-
-  // Cartão de crédito state, máscaras e erros
-  const [cartaoNumero, setCartaoNumero] = useState('');
-  const [cartaoNome, setCartaoNome] = useState('');
-  const [cartaoValidade, setCartaoValidade] = useState('');
-  const [cartaoCvv, setCartaoCvv] = useState('');
-  const [cardErrors, setCardErrors] = useState<CardValidationErrors>({});
-  const [boletoCopiado, setBoletoCopiado] = useState(false);
+    horariosBackendState?.key === horariosQueryKey ? horariosBackendState.slots : [];
 
   // Cálculos de valor
-  const valorTotalReais = (servicoAtual?.priceInCents ?? 0) / 100;
-  const valorSinalReais = Math.round(valorTotalReais * 0.3 * 100) / 100;
+  const valorTotalEmCentavos =
+    servicoAtual?.priceInCents ?? Math.round((agendamentoAguardandoPix?.valorTotal ?? 0) * 100);
+  const valorTotalReais = valorTotalEmCentavos / 100;
+  const valorSinalEmCentavos =
+    servicoAtual?.sinalInCents ??
+    (agendamentoAguardandoPix
+      ? Math.round(agendamentoAguardandoPix.sinalPago * 100)
+      : Math.round((servicoAtual?.priceInCents ?? 0) * 0.3));
+  const valorSinalReais = valorSinalEmCentavos / 100;
   const saldoRestanteReais = Math.round((valorTotalReais - valorSinalReais) * 100) / 100;
 
   const dataFormatadaTexto = new Date(`${dataSelecionada}T12:00:00`).toLocaleDateString('pt-BR', {
@@ -233,34 +267,62 @@ export function AgendamentoFlowPage() {
     month: 'short',
   });
 
-  const cardBrand = useMemo(() => detectCardBrand(cartaoNumero), [cartaoNumero]);
+  const concluirSolicitacaoLocal = useCallback(
+    (agendamentoFinal: Agendamento, creditoRestanteEmCentavos?: number) => {
+      if (currentUser?.uid) clearPendingPixBooking(sessionStorage, currentUser.uid);
+      setCreditoRestanteFinalEmCentavos(creditoRestanteEmCentavos ?? 0);
+      setNovoAgendamentoCriado(agendamentoFinal);
+      setStep('concluido');
+    },
+    [currentUser],
+  );
+  const encerrarReservaPixExpirada = useCallback(() => {
+    if (currentUser?.uid) clearPendingPixBooking(sessionStorage, currentUser.uid);
+    setAgendamentoAguardandoPix(null);
+    setPixPayment(null);
+    setErroAgendamento('O prazo de 30 minutos para o Pix terminou. Escolha novamente um horário.');
+    setStep('calendario');
+  }, [currentUser]);
 
-  const concluirSolicitacaoLocal = (agendamentoFinal: Agendamento) => {
-    setNovoAgendamentoCriado(agendamentoFinal);
-    setStep('concluido');
-  };
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (!uid) return;
 
-  // Finalizar solicitação de agendamento e gravá-la diretamente no Firestore.
+    const booking = readPendingPixBooking(sessionStorage, uid);
+    if (!booking) return;
+
+    let ativo = true;
+    void Promise.resolve().then(async () => {
+      if (!ativo) return;
+      setAgendamentoAguardandoPix(booking);
+      setDataSelecionada(booking.dataHoraIso.slice(0, 10));
+      setHorarioSelecionado(booking.horarioFormatado.split(' ')[0] || '');
+      setStep('pagamento');
+      if (booking.servicoId)
+        navigate(`/agendar/${encodeURIComponent(booking.servicoId)}`, { replace: true });
+
+      const resposta = await consultarPixMercadoPago(booking.id);
+      if (!ativo || !resposta.sucesso || !resposta.dados) return;
+      if (resposta.dados.status === 'expirado') {
+        encerrarReservaPixExpirada();
+        return;
+      }
+      setPixPayment(resposta.dados);
+      if (resposta.dados.status === 'pago')
+        concluirSolicitacaoLocal(booking, resposta.dados.creditoRestanteEmCentavos);
+    });
+
+    return () => {
+      ativo = false;
+    };
+  }, [currentUser, navigate, concluirSolicitacaoLocal, encerrarReservaPixExpirada]);
+
+  // Cria o pedido pendente e solicita uma cobrança Pix real ao backend privado.
   const handleFinalizar = async () => {
     setErroAgendamento(null);
     if (!servicoAtual) {
       setErroAgendamento('O serviço não está disponível no catálogo.');
       return;
-    }
-
-    if (metodoPagamento === 'cartao') {
-      const validation = validateCreditCardForm({
-        numero: cartaoNumero,
-        nome: cartaoNome,
-        validade: cartaoValidade,
-        cvv: cartaoCvv,
-      });
-
-      if (!validation.isValid) {
-        setCardErrors(validation.errors);
-        return;
-      }
-      setCardErrors({});
     }
 
     const dataHoraLocalMs = new Date(`${dataSelecionada}T${horarioSelecionado}:00`).getTime();
@@ -287,48 +349,121 @@ export function AgendamentoFlowPage() {
       return;
     }
 
+    if (!(await verificarCpfPerfilParaPix())) {
+      setErroAgendamento('Complete um CPF válido no seu perfil antes de gerar o Pix.');
+      return;
+    }
+
     const fimHora = calcularFimHorario(horarioSelecionado, servicoAtual.durationMinutes);
     const dataHoraInicioIso = `${dataSelecionada}T${horarioSelecionado}:00.000Z`;
 
     setSubmittingAgendamento(true);
     try {
-      const resposta = await criarAgendamentoFirestore({
-        servicoId: servicoAtual.id,
-        servicoNome: servicoAtual.name,
-        duracaoMinutos: servicoAtual.durationMinutes,
-        valorTotalEmCentavos: servicoAtual.priceInCents,
-        dataHoraInicio: dataHoraInicioIso,
-        metodoPagamento,
-        profissionalId: 'prof-tais-romagnoli',
-        profissionalNome: 'Tais Romagnoli',
-      });
+      let agendamento = agendamentoAguardandoPix;
+      if (!agendamento) {
+        const resposta = await criarAgendamentoFirestore({
+          servicoId: servicoAtual.id,
+          servicoNome: servicoAtual.name,
+          duracaoMinutos: servicoAtual.durationMinutes,
+          valorTotalEmCentavos: servicoAtual.priceInCents,
+          dataHoraInicio: dataHoraInicioIso,
+          metodoPagamento: 'pix',
+          ...(creditoSelecionadoId ? { creditoAgendamentoId: creditoSelecionadoId } : {}),
+          profissionalId: 'prof-tais-romagnoli',
+          profissionalNome: 'Tais Romagnoli',
+        });
 
-      if (!resposta.sucesso || !resposta.dados) {
-        setErroAgendamento(
-          resposta.erro || 'Não foi possível concluir a solicitação de agendamento.',
-        );
-        return;
+        if (!resposta.sucesso || !resposta.dados) {
+          setErroAgendamento(
+            resposta.erro || 'Não foi possível concluir a solicitação de agendamento.',
+          );
+          return;
+        }
+        agendamento = {
+          ...mapBackendAgendamentoToUi(resposta.dados),
+          dataHoraIso: dataHoraInicioIso,
+          horarioFormatado: `${horarioSelecionado} - ${fimHora}`,
+        };
+        setAgendamentoAguardandoPix(agendamento);
       }
 
-      const agendamentoFinal = {
-        ...mapBackendAgendamentoToUi(resposta.dados),
-        dataHoraIso: dataHoraInicioIso,
-        horarioFormatado: `${horarioSelecionado} - ${fimHora}`,
-      };
-      concluirSolicitacaoLocal(agendamentoFinal);
+      savePendingPixBooking(sessionStorage, currentUser.uid, agendamento);
+
+      const respostaPix = await solicitarPixMercadoPago(agendamento.id);
+      if (!respostaPix.sucesso || !respostaPix.dados) {
+        if (respostaPix.codigoErro === 'reserva_pix_expirada') {
+          encerrarReservaPixExpirada();
+          return;
+        }
+        setErroAgendamento(respostaPix.erro || 'Não foi possível gerar o Pix.');
+        return;
+      }
+      setPixPayment(respostaPix.dados);
+      setErroAgendamento(null);
+      if (respostaPix.dados.status === 'pago')
+        concluirSolicitacaoLocal(agendamento, respostaPix.dados.creditoRestanteEmCentavos);
     } finally {
       setSubmittingAgendamento(false);
     }
   };
 
+  useEffect(() => {
+    if (
+      !pixPayment ||
+      !agendamentoAguardandoPix ||
+      ['pago', 'recusado', 'cancelado', 'expirado'].includes(pixPayment.status)
+    )
+      return;
+    let ativo = true;
+    const consultar = async () => {
+      if (!ativo) return;
+      setConsultandoPagamento(true);
+      const resposta = await consultarPixMercadoPago(agendamentoAguardandoPix.id);
+      if (ativo && resposta.sucesso && resposta.dados) {
+        if (resposta.dados.status === 'expirado') {
+          encerrarReservaPixExpirada();
+          return;
+        }
+        setPixPayment(resposta.dados);
+        if (resposta.dados.status === 'pago')
+          concluirSolicitacaoLocal(
+            agendamentoAguardandoPix,
+            resposta.dados.creditoRestanteEmCentavos,
+          );
+      }
+      if (ativo) setConsultandoPagamento(false);
+    };
+    const timer = window.setInterval(() => void consultar(), 5000);
+    return () => {
+      ativo = false;
+      window.clearInterval(timer);
+    };
+  }, [pixPayment, agendamentoAguardandoPix, concluirSolicitacaoLocal, encerrarReservaPixExpirada]);
+
   if (firestoreServices === null || (!configuracaoHorariosCarregada && !erroDisponibilidade)) {
-    return <AppShell activeTab="inicio" title="Carregando agendamento"><p role="status">Consultando os dados da clínica…</p></AppShell>;
+    return (
+      <AppShell activeTab="inicio" title="Carregando agendamento">
+        <p role="status">Consultando os dados da clínica…</p>
+      </AppShell>
+    );
   }
   if (erroDisponibilidade && !configuracaoHorariosCarregada) {
-    return <AppShell activeTab="inicio" title="Agenda indisponível" description={erroDisponibilidade}><Link to="/servicos">Voltar ao catálogo</Link></AppShell>;
+    return (
+      <AppShell activeTab="inicio" title="Agenda indisponível" description={erroDisponibilidade}>
+        <Link to="/servicos">Voltar ao catálogo</Link>
+      </AppShell>
+    );
   }
   if (!servicoAtual) {
-    return <AppShell activeTab="inicio" title="Serviço indisponível" description="O serviço selecionado não foi encontrado no catálogo atual."><Link to="/servicos">Voltar ao catálogo</Link></AppShell>;
+    return (
+      <AppShell
+        activeTab="inicio"
+        title="Serviço indisponível"
+        description="O serviço selecionado não foi encontrado no catálogo atual."
+      >
+        <Link to="/servicos">Voltar ao catálogo</Link>
+      </AppShell>
+    );
   }
 
   // ==========================================
@@ -337,54 +472,63 @@ export function AgendamentoFlowPage() {
   if (step === 'calendario') {
     return (
       <>
-      {anamneseCompleta !== true ? (
-        <div
-          role="alert"
-          className="mx-auto mb-4 flex max-w-5xl items-center justify-between gap-4 rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-950"
-        >
-          <span>
-            <strong>Ficha de anamnese não preenchida.</strong> Preencha antes de reservar qualquer
-            serviço.
-          </span>
-          <Link className="shrink-0 font-semibold underline" to="/anamnese">
-            Preencher ficha
-          </Link>
-        </div>
-      ) : null}
-      {erroDisponibilidade ? <p role="alert" className="mx-auto max-w-5xl px-4 py-3 text-sm text-[var(--color-error-text)]">{erroDisponibilidade}</p> : null}
-      <BookingCalendar
-        dataSelecionada={dataSelecionada}
-        horarioSelecionado={horarioSelecionado}
-        horariosDisponiveis={horariosDisponiveis}
-        diasAtivosClinica={configuracaoHorarios.dias
-          .filter((dia) => dia.ativo && dia.turnos.length > 0)
-          .map((dia) => dia.dia)}
-        onSelectData={(isoDate) => setDataSelecionada(isoDate)}
-        onSelectHorario={(hora) => setHorarioSelecionado(hora)}
-        onConfirmar={() => {
-          if (anamneseCompleta !== true) {
-            setErroAgendamento('Preencha sua ficha de anamnese antes de reservar qualquer serviço.');
-            return;
-          }
-          if (!horarioSelecionado) return;
-          const agora = new Date();
-          const y = agora.getFullYear();
-          const m = String(agora.getMonth() + 1).padStart(2, '0');
-          const d = String(agora.getDate()).padStart(2, '0');
-          const hojeIso = `${y}-${m}-${d}`;
-          if (dataSelecionada < hojeIso) {
-            return;
-          }
-          if (dataSelecionada === hojeIso) {
-            const horaMinutoAtual = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
-            if (horarioSelecionado <= horaMinutoAtual) {
+        {anamneseCompleta !== true ? (
+          <div
+            role="alert"
+            className="mx-auto mb-4 flex max-w-5xl items-center justify-between gap-4 rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+          >
+            <span>
+              <strong>Ficha de anamnese não preenchida.</strong> Preencha antes de reservar qualquer
+              serviço.
+            </span>
+            <Link className="shrink-0 font-semibold underline" to="/anamnese">
+              Preencher ficha
+            </Link>
+          </div>
+        ) : null}
+        {erroDisponibilidade ? (
+          <p
+            role="alert"
+            className="mx-auto max-w-5xl px-4 py-3 text-sm text-[var(--color-error-text)]"
+          >
+            {erroDisponibilidade}
+          </p>
+        ) : null}
+        <BookingCalendar
+          dataSelecionada={dataSelecionada}
+          horarioSelecionado={horarioSelecionado}
+          horariosDisponiveis={horariosDisponiveis}
+          diasAtivosClinica={configuracaoHorarios.dias
+            .filter((dia) => dia.ativo && dia.turnos.length > 0)
+            .map((dia) => dia.dia)}
+          onSelectData={(isoDate) => setDataSelecionada(isoDate)}
+          onSelectHorario={(hora) => setHorarioSelecionado(hora)}
+          onConfirmar={() => {
+            if (anamneseCompleta !== true) {
+              setErroAgendamento(
+                'Preencha sua ficha de anamnese antes de reservar qualquer serviço.',
+              );
               return;
             }
-          }
-          setStep('confirmacao');
-        }}
-        onVoltar={() => navigate('/servicos')}
-      />
+            if (!horarioSelecionado) return;
+            const agora = new Date();
+            const y = agora.getFullYear();
+            const m = String(agora.getMonth() + 1).padStart(2, '0');
+            const d = String(agora.getDate()).padStart(2, '0');
+            const hojeIso = `${y}-${m}-${d}`;
+            if (dataSelecionada < hojeIso) {
+              return;
+            }
+            if (dataSelecionada === hojeIso) {
+              const horaMinutoAtual = `${String(agora.getHours()).padStart(2, '0')}:${String(agora.getMinutes()).padStart(2, '0')}`;
+              if (horarioSelecionado <= horaMinutoAtual) {
+                return;
+              }
+            }
+            setStep('confirmacao');
+          }}
+          onVoltar={() => navigate('/servicos')}
+        />
       </>
     );
   }
@@ -420,6 +564,16 @@ export function AgendamentoFlowPage() {
           <p className="mt-2 text-sm text-white/90 sm:text-base">
             Sua solicitação de horário foi recebida com sucesso.
           </p>
+          {creditoRestanteFinalEmCentavos > 0 && (
+            <p
+              role="status"
+              data-testid="credito-restante-apos-agendamento"
+              className="mt-4 w-full rounded-2xl bg-white/90 p-4 text-sm font-semibold text-emerald-900"
+            >
+              Crédito restante de {formatServicePrice(creditoRestanteFinalEmCentavos)} salvo para um
+              próximo sinal.
+            </p>
+          )}
 
           {/* Card Resumo do Agendamento */}
           <div className="mt-6 w-full rounded-3xl border border-white/30 bg-white/20 p-5 text-left text-sm text-white backdrop-blur-md shadow-lg sm:p-6">
@@ -427,7 +581,7 @@ export function AgendamentoFlowPage() {
               <div className="flex justify-between border-b border-white/20 pb-2">
                 <span className="text-white/80">Serviço:</span>
                 <span className="font-bold text-white">
-                  {novoAgendamentoCriado?.servicoNome || servicoAtual.name}
+                  {novoAgendamentoCriado?.servicoNome || servicoAtual?.name || 'Serviço'}
                 </span>
               </div>
               <div className="flex justify-between border-b border-white/20 pb-2">
@@ -545,11 +699,11 @@ export function AgendamentoFlowPage() {
                       Total do Serviço
                     </span>
                     <span className="text-lg font-bold text-[var(--color-brand-deep)]">
-                      {formatServicePrice(servicoAtual.priceInCents)}
+                      {formatServicePrice(valorTotalEmCentavos)}
                     </span>
                   </div>
                   <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
-                    * Sinal de 30% ({formatServicePrice(valorSinalReais * 100)}) exigido para
+                    * Sinal de reserva ({formatServicePrice(valorSinalEmCentavos)}) exigido para
                     confirmação da reserva.
                   </p>
                 </div>
@@ -563,45 +717,14 @@ export function AgendamentoFlowPage() {
                     Métodos de pagamento
                   </p>
 
-                  {/* Seletor de Métodos */}
+                  {/* O checkout inicial aceita Pix dinâmico do Mercado Pago. */}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       type="button"
                       data-testid="metodo-pix-btn"
-                      onClick={() => setMetodoPagamento('pix')}
-                      className={`inline-flex min-h-10 items-center justify-center rounded-full px-4 text-xs font-semibold transition-all ${
-                        metodoPagamento === 'pix'
-                          ? 'bg-[var(--color-brand-strong)] text-white shadow-sm'
-                          : 'bg-[var(--color-brand-soft)] text-[var(--color-brand-deep)] hover:bg-[#DDD6FE]'
-                      }`}
+                      className="inline-flex min-h-10 items-center justify-center rounded-full bg-[var(--color-brand-strong)] px-4 text-xs font-semibold text-white shadow-sm"
                     >
                       Pix
-                    </button>
-
-                    <button
-                      type="button"
-                      data-testid="metodo-cartao-btn"
-                      onClick={() => setMetodoPagamento('cartao')}
-                      className={`inline-flex min-h-10 items-center justify-center rounded-full px-4 text-xs font-semibold transition-all ${
-                        metodoPagamento === 'cartao'
-                          ? 'bg-[var(--color-brand-strong)] text-white shadow-sm'
-                          : 'bg-[var(--color-brand-soft)] text-[var(--color-brand-deep)] hover:bg-[#DDD6FE]'
-                      }`}
-                    >
-                      Cartão de Crédito
-                    </button>
-
-                    <button
-                      type="button"
-                      data-testid="metodo-boleto-btn"
-                      onClick={() => setMetodoPagamento('boleto')}
-                      className={`inline-flex min-h-10 items-center justify-center rounded-full px-4 text-xs font-semibold transition-all ${
-                        metodoPagamento === 'boleto'
-                          ? 'bg-[var(--color-brand-strong)] text-white shadow-sm'
-                          : 'bg-[var(--color-brand-soft)] text-[var(--color-brand-deep)] hover:bg-[#DDD6FE]'
-                      }`}
-                    >
-                      Boleto
                     </button>
                   </div>
                 </div>
@@ -610,264 +733,38 @@ export function AgendamentoFlowPage() {
 
             {/* Coluna Direita: Detalhes do Método + Finalização */}
             <div className="space-y-4 lg:col-span-6">
-              {metodoPagamento === 'pix' && (
-                <PixQrCode valorFormatado={formatServicePrice(valorSinalReais * 100)} />
-              )}
-
-              {metodoPagamento === 'cartao' && (
-                <div
-                  data-testid="cartao-form-container"
-                  className="space-y-4 rounded-3xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm sm:p-6"
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--color-brand-deep)]">
-                      Dados do Cartão de Crédito
+              {pixPayment && (
+                <>
+                  {Boolean(pixPayment.valorCreditoAplicadoEmCentavos) && (
+                    <p
+                      role="status"
+                      data-testid="credito-aplicado-no-sinal"
+                      className="rounded-xl bg-emerald-50 p-3 text-center text-sm text-emerald-900"
+                    >
+                      Crédito de{' '}
+                      {formatServicePrice(pixPayment.valorCreditoAplicadoEmCentavos ?? 0)} aplicado
+                      ao sinal. Valor restante para pagar agora:{' '}
+                      {formatServicePrice(pixPayment.valorEmCentavos)}.
                     </p>
-                    {cardBrand !== 'desconhecido' && (
-                      <span
-                        data-testid="cartao-bandeira-badge"
-                        className="rounded-lg bg-[var(--color-brand-soft)] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-brand-deep)] border border-[#DDD6FE]"
-                      >
-                        {cardBrand}
-                      </span>
-                    )}
+                  )}
+                  <PixQrCode
+                    valorFormatado={formatServicePrice(pixPayment.valorEmCentavos)}
+                    pixPayload={pixPayment.qrCode || ''}
+                    pagamentoExpiraEm={pixPayment.expiraEm}
+                  />
+                  <div
+                    role="status"
+                    className="rounded-xl bg-white p-4 text-center text-sm text-[var(--color-text-secondary)]"
+                  >
+                    {pixPayment.status === 'pago'
+                      ? 'Pagamento aprovado. Confirmando seu agendamento…'
+                      : pixPayment.status === 'recusado'
+                        ? 'O pagamento foi recusado. Entre em contato com a clínica para tentar novamente.'
+                        : consultandoPagamento
+                          ? 'Aguardando a confirmação do Mercado Pago…'
+                          : 'Após pagar, esta tela será atualizada quando o Mercado Pago confirmar.'}
                   </div>
-
-                  {/* Número do Cartão */}
-                  <div>
-                    <label
-                      htmlFor="cartao-numero-input"
-                      className="block text-xs font-semibold text-[var(--color-text-secondary)]"
-                    >
-                      Número do Cartão
-                    </label>
-                    <div className="relative mt-1">
-                      <input
-                        id="cartao-numero-input"
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="0000 0000 0000 0000"
-                        value={cartaoNumero}
-                        maxLength={19}
-                        onChange={(e) => {
-                          setCartaoNumero(maskCardNumber(e.target.value));
-                          if (cardErrors.numero) {
-                            setCardErrors((prev) => ({ ...prev, numero: undefined }));
-                          }
-                        }}
-                        aria-invalid={!!cardErrors.numero}
-                        aria-describedby={cardErrors.numero ? 'cartao-numero-error' : undefined}
-                        className={`w-full rounded-xl border bg-[var(--color-canvas-neutral)] p-3 text-xs text-[var(--color-text-primary)] transition-colors focus:outline-none ${
-                          cardErrors.numero
-                            ? 'border-[var(--color-error-border)] focus:border-[var(--color-error-text)]'
-                            : 'border-[var(--color-border-default)] focus:border-[var(--color-brand-primary)]'
-                        }`}
-                      />
-                    </div>
-                    {cardErrors.numero && (
-                      <p
-                        id="cartao-numero-error"
-                        data-testid="cartao-numero-error"
-                        className="mt-1 text-[11px] font-medium text-[var(--color-error-text)]"
-                      >
-                        {cardErrors.numero}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Nome do Titular */}
-                  <div>
-                    <label
-                      htmlFor="cartao-nome-input"
-                      className="block text-xs font-semibold text-[var(--color-text-secondary)]"
-                    >
-                      Nome impresso no Cartão
-                    </label>
-                    <input
-                      id="cartao-nome-input"
-                      type="text"
-                      placeholder="NOME COMPLETO"
-                      value={cartaoNome}
-                      onChange={(e) => {
-                        setCartaoNome(maskCardHolderName(e.target.value));
-                        if (cardErrors.nome) {
-                          setCardErrors((prev) => ({ ...prev, nome: undefined }));
-                        }
-                      }}
-                      aria-invalid={!!cardErrors.nome}
-                      aria-describedby={cardErrors.nome ? 'cartao-nome-error' : undefined}
-                      className={`mt-1 w-full rounded-xl border bg-[var(--color-canvas-neutral)] p-3 text-xs uppercase text-[var(--color-text-primary)] transition-colors focus:outline-none ${
-                        cardErrors.nome
-                          ? 'border-[var(--color-error-border)] focus:border-[var(--color-error-text)]'
-                          : 'border-[var(--color-border-default)] focus:border-[var(--color-brand-primary)]'
-                      }`}
-                    />
-                    {cardErrors.nome && (
-                      <p
-                        id="cartao-nome-error"
-                        data-testid="cartao-nome-error"
-                        className="mt-1 text-[11px] font-medium text-[var(--color-error-text)]"
-                      >
-                        {cardErrors.nome}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Validade e CVV */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label
-                        htmlFor="cartao-validade-input"
-                        className="block text-xs font-semibold text-[var(--color-text-secondary)]"
-                      >
-                        Validade (MM/AA)
-                      </label>
-                      <input
-                        id="cartao-validade-input"
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="MM/AA"
-                        value={cartaoValidade}
-                        maxLength={5}
-                        onChange={(e) => {
-                          setCartaoValidade(maskCardExpiry(e.target.value));
-                          if (cardErrors.validade) {
-                            setCardErrors((prev) => ({ ...prev, validade: undefined }));
-                          }
-                        }}
-                        aria-invalid={!!cardErrors.validade}
-                        aria-describedby={cardErrors.validade ? 'cartao-validade-error' : undefined}
-                        className={`mt-1 w-full rounded-xl border bg-[var(--color-canvas-neutral)] p-3 text-xs text-[var(--color-text-primary)] transition-colors focus:outline-none ${
-                          cardErrors.validade
-                            ? 'border-[var(--color-error-border)] focus:border-[var(--color-error-text)]'
-                            : 'border-[var(--color-border-default)] focus:border-[var(--color-brand-primary)]'
-                        }`}
-                      />
-                      {cardErrors.validade && (
-                        <p
-                          id="cartao-validade-error"
-                          data-testid="cartao-validade-error"
-                          className="mt-1 text-[11px] font-medium text-[var(--color-error-text)]"
-                        >
-                          {cardErrors.validade}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="cartao-cvv-input"
-                        className="block text-xs font-semibold text-[var(--color-text-secondary)]"
-                      >
-                        CVV
-                      </label>
-                      <input
-                        id="cartao-cvv-input"
-                        type="text"
-                        inputMode="numeric"
-                        placeholder="123"
-                        value={cartaoCvv}
-                        maxLength={4}
-                        onChange={(e) => {
-                          setCartaoCvv(maskCardCvv(e.target.value));
-                          if (cardErrors.cvv) {
-                            setCardErrors((prev) => ({ ...prev, cvv: undefined }));
-                          }
-                        }}
-                        aria-invalid={!!cardErrors.cvv}
-                        aria-describedby={cardErrors.cvv ? 'cartao-cvv-error' : undefined}
-                        className={`mt-1 w-full rounded-xl border bg-[var(--color-canvas-neutral)] p-3 text-xs text-[var(--color-text-primary)] transition-colors focus:outline-none ${
-                          cardErrors.cvv
-                            ? 'border-[var(--color-error-border)] focus:border-[var(--color-error-text)]'
-                            : 'border-[var(--color-border-default)] focus:border-[var(--color-brand-primary)]'
-                        }`}
-                      />
-                      {cardErrors.cvv && (
-                        <p
-                          id="cartao-cvv-error"
-                          data-testid="cartao-cvv-error"
-                          className="mt-1 text-[11px] font-medium text-[var(--color-error-text)]"
-                        >
-                          {cardErrors.cvv}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-[var(--color-text-secondary)]">
-                    * Cobrança imediata do sinal de {formatServicePrice(valorSinalReais * 100)}.
-                  </p>
-                </div>
-              )}
-
-              {metodoPagamento === 'boleto' && (
-                <div
-                  data-testid="boleto-info-container"
-                  className="rounded-3xl border border-[var(--color-border-default)] bg-white p-5 text-center shadow-sm sm:p-6"
-                >
-                  <p className="text-sm font-bold text-[var(--color-brand-deep)]">
-                    Boleto Bancário • {formatServicePrice(valorSinalReais * 100)}
-                  </p>
-                  <p className="mt-2 rounded-xl bg-[var(--color-canvas-neutral)] p-3 font-mono text-xs text-[var(--color-text-secondary)] break-all border border-[var(--color-border-default)]">
-                    34191.79001 01043.510047 91020.150008 5 91450000005100
-                  </p>
-
-                  <div className="mt-3">
-                    <button
-                      type="button"
-                      data-testid="copiar-boleto-btn"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(
-                          '34191.79001 01043.510047 91020.150008 5 91450000005100',
-                        );
-                        setBoletoCopiado(true);
-                        setTimeout(() => setBoletoCopiado(false), 3000);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[#DDD6FE] bg-[var(--color-brand-soft)] px-4 py-2 text-xs font-bold text-[var(--color-brand-deep)] transition hover:bg-white"
-                    >
-                      {boletoCopiado ? (
-                        <>
-                          <svg
-                            className="h-4 w-4 text-emerald-600"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2.5}
-                              d="M5 13l4 4L19 7"
-                            />
-                          </svg>
-                          <span>Linha digitável copiada!</span>
-                        </>
-                      ) : (
-                        <>
-                          <svg
-                            className="h-4 w-4 text-[var(--color-brand-deep)]"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2"
-                            />
-                          </svg>
-                          <span>Copiar linha digitável</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  <p className="mt-3 text-xs leading-relaxed text-[var(--color-text-secondary)]">
-                    O boleto tem compensação de 1 a 3 dias úteis. A confirmação da reserva ocorre
-                    após a liquidação.
-                  </p>
-                </div>
+                </>
               )}
 
               {erroAgendamento && (
@@ -877,6 +774,16 @@ export function AgendamentoFlowPage() {
                   className="rounded-2xl border border-[var(--color-error-border)] bg-[var(--color-error-bg)] p-4 text-xs/5 font-medium text-[var(--color-error-text)] sm:text-sm/6"
                 >
                   {erroAgendamento}
+                  {erroAgendamento.toLowerCase().includes('cpf') && (
+                    <Link
+                      className="ml-1 font-bold underline"
+                      to="/perfil"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Abrir meu perfil
+                    </Link>
+                  )}
                 </div>
               )}
 
@@ -885,11 +792,21 @@ export function AgendamentoFlowPage() {
                 <button
                   type="button"
                   data-testid="finalizar-agendamento-btn"
-                  disabled={submittingAgendamento}
+                  disabled={
+                    submittingAgendamento ||
+                    (pixPayment !== null &&
+                      !['recusado', 'cancelado', 'erro'].includes(pixPayment.status))
+                  }
                   onClick={() => void handleFinalizar()}
                   className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--color-brand-strong)] px-6 py-3.5 text-sm font-bold text-white shadow-md transition-all hover:bg-[var(--color-brand-deep)] active:scale-[0.98] disabled:cursor-wait disabled:opacity-70"
                 >
-                  {submittingAgendamento ? 'Finalizando…' : 'Finalizar'}
+                  {submittingAgendamento
+                    ? 'Gerando Pix…'
+                    : pixPayment && !['recusado', 'cancelado', 'erro'].includes(pixPayment.status)
+                      ? 'Aguardando pagamento Pix'
+                      : pixPayment
+                        ? 'Tentar gerar Pix novamente'
+                        : 'Gerar Pix e continuar'}
                 </button>
               </div>
             </div>
@@ -1051,6 +968,52 @@ export function AgendamentoFlowPage() {
 
           {/* Coluna Direita: Resumo Financeiro e Ações */}
           <div className="space-y-4 lg:col-span-5">
+            {creditosSinal.length > 0 && (
+              <section
+                aria-labelledby="credito-sinal-title"
+                className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm sm:p-6"
+              >
+                <h2 id="credito-sinal-title" className="text-sm font-bold text-emerald-900">
+                  Crédito de sinal disponível
+                </h2>
+                <p className="mt-1 text-xs text-emerald-800">
+                  Escolha um crédito para abater no sinal. Se sobrar saldo, ele continuará
+                  disponível.
+                </p>
+                <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-200 bg-white p-3 text-sm">
+                  <input
+                    type="radio"
+                    name="credito-sinal"
+                    data-testid="usar-credito-sinal"
+                    checked={Boolean(creditoSelecionadoId)}
+                    onChange={() => setCreditoSelecionadoId(creditosSinal[0]?.id ?? '')}
+                    className="mt-1 accent-emerald-700"
+                  />
+                  <span>
+                    <span className="block font-semibold text-[var(--color-text-primary)]">
+                      Usar crédito de{' '}
+                      {formatServicePrice(
+                        creditosSinal[0]?.creditoRestanteEmCentavos ??
+                          creditosSinal[0]?.valorSinalEmCentavos ??
+                          0,
+                      )}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-[var(--color-text-secondary)]">
+                      O desconto será aplicado ao sinal; eventual diferença será cobrada via Pix.
+                    </span>
+                  </span>
+                </label>
+                {creditoSelecionadoId && (
+                  <button
+                    type="button"
+                    className="mt-2 text-xs font-semibold text-emerald-800 underline"
+                    onClick={() => setCreditoSelecionadoId('')}
+                  >
+                    Não usar neste agendamento
+                  </button>
+                )}
+              </section>
+            )}
             {/* Card de Valores */}
             <div className="rounded-3xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm sm:p-6">
               <p className="text-xs font-bold uppercase tracking-wider text-[var(--color-brand-deep)]">
@@ -1068,7 +1031,7 @@ export function AgendamentoFlowPage() {
                 <div className="flex items-center justify-between rounded-xl border border-[#DDD6FE] bg-[var(--color-brand-soft)] p-3.5">
                   <div>
                     <p className="text-xs font-bold text-[var(--color-brand-deep)]">
-                      Sinal de 30% para reserva
+                      Sinal de reserva
                     </p>
                     <p className="text-[11px] text-[var(--color-text-secondary)]">
                       Pago agora para confirmação

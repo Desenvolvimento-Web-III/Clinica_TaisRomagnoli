@@ -6,7 +6,8 @@ demonstrativas do produto, executadas somente em ambiente local.
 ## Stack
 
 Node.js 22, npm Workspaces, React, TypeScript estrito, Vite, React Router, Tailwind CSS, PWA,
-Firebase Web SDK modular, Cloud Functions v2, Emulator Suite, Zod, Vitest, React Testing Library,
+Firebase Web SDK modular, Cloud Functions v2 existentes, API Node auto-hospedada para pagamentos,
+Mercado Pago Pix, Emulator Suite, Zod, Vitest, React Testing Library,
 Playwright, Firebase Rules Unit Testing, ESLint, Prettier e GitHub Actions.
 
 ## Pré-requisitos e instalação
@@ -38,9 +39,18 @@ O frontend funciona como smoke test sem `.env`; para testar o SDK localmente, co
 para `apps/web/.env.local`. As chaves públicas de configuração do Firebase não substituem Security
 Rules.
 
+## Pagamento Pix (Mercado Pago)
+
+O frontend pede ao serviço privado em `apps/payments-api` a criação da cobrança Pix. Essa API valida
+a sessão Firebase, consulta o valor atual do serviço, cria um Pix dinâmico no Mercado Pago e confirma
+o pagamento por webhook assinado. O código de pagamento é exibido ao cliente e a reserva só é
+confirmada após a aprovação do provedor. Os segredos ficam no servidor Coolify; consulte
+[`docs/MERCADO_PAGO_PIX.md`](docs/MERCADO_PAGO_PIX.md) para configurar e publicar a API no VPS.
+
 ## Estrutura
 
 - `apps/web`: SPA React mobile-first e PWA;
+- `apps/payments-api`: API Node privada para cobranças Pix dinâmicas e webhooks Mercado Pago;
 - `functions`: backend técnico em Cloud Functions de segunda geração;
 - `packages/shared`: contratos puros compartilhados;
 - `tests/rules`: testes das Security Rules;
@@ -50,11 +60,10 @@ Rules.
 
 ## Situação atual
 
-Além da fundação técnica, o frontend contém cadastro, login, catálogo de serviços ativos e uma tela
-demonstrativa de agendamentos. A navegação inferior conecta serviços, agendamentos e o acesso ao
-perfil. O perfil administrativo demonstrativo e somente para leitura é protegido por papel e reúne
-cadastro, histórico, recorrência, pagamentos e anamnese. Os dados comerciais e pessoais usados nessas
-telas são fictícios e ainda não existe integração real para administrá-los.
+O frontend oferece cadastro e login, catálogo de serviços e fluxo de agendamento. A nova integração
+de pagamento implementa a API Pix privada do Mercado Pago em `apps/payments-api`; para funcionar em
+produção, ainda depende de configurar credenciais no Coolify e publicar a API. O perfil do cliente
+armazena CPF para identificação do pagador, sem pedir esse dado novamente durante o agendamento.
 
-Não existem painel geral, agenda persistida, processamento de pagamentos, edição de anamnese,
-relatórios ou integração com WhatsApp.
+Consulte `docs/` para as partes que estão integradas ao Firebase e as funcionalidades que continuam
+demonstrativas ou pendentes. A integração de pagamentos não deve expor credenciais no frontend.

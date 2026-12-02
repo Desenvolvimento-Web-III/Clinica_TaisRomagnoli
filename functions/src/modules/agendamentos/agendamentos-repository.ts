@@ -1,4 +1,4 @@
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import type { Agendamento } from '@clinica/shared';
 
 export interface AgendamentosRepository {
@@ -124,9 +124,39 @@ export class FirestoreAgendamentosRepository implements AgendamentosRepository {
   }
 
   async atualizar(agendamento: Agendamento): Promise<Agendamento> {
-    await this.collection.doc(agendamento.id).update({
-      ...agendamento,
-      updatedAt: new Date().toISOString(),
+    const bookingRef = this.collection.doc(agendamento.id);
+    if (agendamento.status !== 'cancelado' || !agendamento.creditoAgendamentoOrigemId) {
+      await bookingRef.update({
+        ...agendamento,
+        updatedAt: new Date().toISOString(),
+      });
+      return agendamento;
+    }
+
+    await this.firestore.runTransaction(async (transaction) => {
+      const bookingSnapshot = await transaction.get(bookingRef);
+      const existing = bookingSnapshot.data() as Agendamento | undefined;
+      const creditRef = existing?.creditoAgendamentoOrigemId
+        ? this.collection.doc(existing.creditoAgendamentoOrigemId)
+        : null;
+      const creditSnapshot = creditRef ? await transaction.get(creditRef) : null;
+
+      transaction.update(bookingRef, {
+        ...agendamento,
+        updatedAt: new Date().toISOString(),
+      });
+      if (
+        creditRef &&
+        creditSnapshot?.exists &&
+        creditSnapshot.data()?.creditoReservadoParaAgendamentoId === agendamento.id
+      ) {
+        transaction.update(creditRef, {
+          creditoReservadoParaAgendamentoId: FieldValue.delete(),
+          creditoReservadoEmCentavos: FieldValue.delete(),
+          creditoReservadoAte: FieldValue.delete(),
+          atualizadoEm: FieldValue.serverTimestamp(),
+        });
+      }
     });
     return agendamento;
   }

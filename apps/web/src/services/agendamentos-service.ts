@@ -5,6 +5,7 @@ import {
   type AlterarAgendamentoInput,
   type AtualizarStatusAgendamentoInput,
 } from '@clinica/shared';
+import { TEMPO_RESERVA_PIX_MINUTOS } from '@clinica/shared';
 import {
   collection,
   doc,
@@ -12,8 +13,8 @@ import {
   getDocs,
   orderBy,
   query,
-  runTransaction,
   setDoc,
+  Timestamp,
   where,
 } from 'firebase/firestore';
 import { environment } from '@/config/env';
@@ -89,6 +90,29 @@ export async function getAuthToken(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** Lista os sinais pagos e cancelados no prazo que ainda podem abater um sinal futuro. */
+export async function listarCreditosSinalDisponiveis(
+  clienteId: string,
+): Promise<SharedAgendamento[]> {
+  if (!db) return [];
+  const snapshot = await getDocs(
+    query(collection(db, 'agendamentos'), where('clienteId', '==', clienteId)),
+  );
+  return snapshot.docs
+    .map((item) => item.data() as SharedAgendamento)
+    .filter(
+      (item) =>
+        item.status === 'cancelado' &&
+        item.classificacaoCancelamento === 'no_prazo' &&
+        item.sinalRetido === false &&
+        item.sinalPagoConfirmado === true &&
+        item.sinalDisponivelReagendamento === true &&
+        Number.isSafeInteger(item.creditoRestanteEmCentavos ?? item.valorSinalEmCentavos) &&
+        (item.creditoRestanteEmCentavos ?? item.valorSinalEmCentavos) > 0,
+    )
+    .sort((a, b) => a.dataHoraInicio.localeCompare(b.dataHoraInicio));
 }
 
 /**
@@ -382,12 +406,10 @@ export async function criarAgendamentoFirestore(
     const id = `ag-${crypto.randomUUID()}`;
     const sinalIsento = usuario.uid !== clienteId && input.isencaoSinalAdmin === true;
     const creditoAgendamentoId = input.creditoAgendamentoId;
-    let valorSinalEmCentavos = sinalIsento
+    const valorSinalEmCentavos = sinalIsento
       ? 0
       : (servico.sinalInCents ?? Math.round(servico.priceInCents * 0.3));
 
-    let agendamentoCreditoRef: ReturnType<typeof doc> | undefined;
-    let creditoSinalEmCentavos: number | undefined;
     if (creditoAgendamentoId) {
       if (sinalIsento) {
         return {
@@ -395,8 +417,7 @@ export async function criarAgendamentoFirestore(
           erro: 'Um agendamento isento não pode consumir crédito de sinal.',
         };
       }
-      agendamentoCreditoRef = doc(db, 'agendamentos', creditoAgendamentoId);
-      const creditoSnapshot = await getDoc(agendamentoCreditoRef);
+      const creditoSnapshot = await getDoc(doc(db, 'agendamentos', creditoAgendamentoId));
       if (!creditoSnapshot.exists()) {
         return { sucesso: false, erro: 'O crédito de sinal selecionado não foi encontrado.' };
       }
@@ -416,14 +437,6 @@ export async function criarAgendamentoFirestore(
           erro: 'Este agendamento não possui um sinal disponível para reaproveitamento.',
         };
       }
-      if (credito.valorSinalEmCentavos > servico.priceInCents) {
-        return {
-          sucesso: false,
-          erro: 'O valor do serviço escolhido é menor que o sinal disponível para reaproveitamento.',
-        };
-      }
-      creditoSinalEmCentavos = credito.valorSinalEmCentavos;
-      valorSinalEmCentavos = creditoSinalEmCentavos;
     }
     const agendamento: SharedAgendamento = {
       id,
@@ -446,6 +459,11 @@ export async function criarAgendamentoFirestore(
       metodoPagamento: input.metodoPagamento,
       origem: usuario.uid === clienteId ? 'app_cliente' : 'presencial_admin',
       sinalIsento,
+      ...(usuario.uid === clienteId && input.metodoPagamento === 'pix' && !sinalIsento
+        ? {
+            reservaExpiraEm: Timestamp.fromMillis(Date.now() + TEMPO_RESERVA_PIX_MINUTOS * 60_000),
+          }
+        : {}),
       ...(creditoAgendamentoId ? { creditoAgendamentoOrigemId: creditoAgendamentoId } : {}),
       ...(input.observacoes ? { observacoes: input.observacoes } : {}),
       createdAt: agora,
@@ -453,35 +471,9 @@ export async function criarAgendamentoFirestore(
     };
     etapa = 'gravar o agendamento';
     const agendamentoRef = doc(db, 'agendamentos', id);
-    if (agendamentoCreditoRef && creditoSinalEmCentavos !== undefined) {
-      await runTransaction(db, async (transaction) => {
-        const creditoSnapshot = await transaction.get(agendamentoCreditoRef!);
-        if (!creditoSnapshot.exists()) {
-          throw new Error('O crédito de sinal selecionado não foi encontrado.');
-        }
-        const credito = creditoSnapshot.data() as SharedAgendamento;
-        if (
-          credito.clienteId !== clienteId ||
-          credito.status !== 'cancelado' ||
-          credito.classificacaoCancelamento !== 'no_prazo' ||
-          credito.sinalRetido !== false ||
-          credito.sinalPagoConfirmado !== true ||
-          credito.sinalDisponivelReagendamento !== true ||
-          credito.valorSinalEmCentavos !== creditoSinalEmCentavos
-        ) {
-          throw new Error('Este crédito de sinal já foi utilizado ou não está mais disponível.');
-        }
-        transaction.update(agendamentoCreditoRef!, {
-          sinalDisponivelReagendamento: false,
-          sinalTransferidoParaAgendamentoId: id,
-          sinalTransferidoEm: agora,
-          updatedAt: agora,
-        });
-        transaction.set(agendamentoRef, agendamento);
-      });
-    } else {
-      await setDoc(agendamentoRef, agendamento);
-    }
+    // A elegibilidade é revalidada pelo servidor de pagamentos, que reserva e consome o
+    // crédito somente quando o sinal é liquidado. A criação do agendamento não debita saldo.
+    await setDoc(agendamentoRef, agendamento);
     return { sucesso: true, dados: agendamento };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Falha ao gravar no Firestore.';
@@ -512,13 +504,20 @@ export async function carregarAgendamentos(
   userId?: string | null,
 ): Promise<{ agendamentos: UiAgendamento[]; sincronizadoComBackend: boolean; erro?: string }> {
   if (!userId || auth?.currentUser?.uid !== userId) {
-    return { agendamentos: [], sincronizadoComBackend: false, erro: 'Entre na sua conta para consultar os agendamentos.' };
+    return {
+      agendamentos: [],
+      sincronizadoComBackend: false,
+      erro: 'Entre na sua conta para consultar os agendamentos.',
+    };
   }
   const resultado = await listarAgendamentosBackend();
   if (!resultado.sucesso) {
     return { agendamentos: [], sincronizadoComBackend: false, erro: resultado.erro };
   }
-  return { agendamentos: resultado.dados.map(mapBackendAgendamentoToUi), sincronizadoComBackend: true };
+  return {
+    agendamentos: resultado.dados.map(mapBackendAgendamentoToUi),
+    sincronizadoComBackend: true,
+  };
 }
 
 /**
@@ -536,7 +535,10 @@ export async function criarAgendamento(
   }
   const resposta = await solicitarAgendamentoBackend(input, token);
   if (!resposta.sucesso || !resposta.dados) {
-    return { sucesso: false, erro: resposta.erro || 'O backend não confirmou a gravação do agendamento.' };
+    return {
+      sucesso: false,
+      erro: resposta.erro || 'O backend não confirmou a gravação do agendamento.',
+    };
   }
   return { sucesso: true, agendamento: mapBackendAgendamentoToUi(resposta.dados) };
 }

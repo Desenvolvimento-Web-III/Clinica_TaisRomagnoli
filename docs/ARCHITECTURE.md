@@ -8,15 +8,17 @@ exclusivamente o projeto fictício `demo-clinica-local` e o Emulator Suite.
 
 O código do frontend será organizado por `features` conforme o produto crescer. Elementos realmente
 genéricos ficam em `components/ui`, enquanto acesso ao Firebase fica em `lib/firebase`. Cloud
-Functions de segunda geração serão usadas para operações privilegiadas. Contratos puros comuns ao
+Functions de segunda geração existentes continuam servindo as operações já implantadas. Contratos puros comuns ao
 frontend e backend ficam em `@clinica/shared`; componentes React, Firebase e infraestrutura não.
 
-Solicitações iniciais de agendamento podem ser gravadas pelo SDK web diretamente em
-`/agendamentos`, com validação nas Security Rules contra o perfil do cliente e o serviço ativo. Esse
-fluxo só cria registros `pendente`; a confirmação, a prevenção de conflitos entre horários e as
-validações clínicas dependem de backend confiável e não são garantidas pelas regras do Firestore.
-Preço e duração são snapshots da leitura normalizada do catálogo no cliente; por isso, uma solicitação
-pendente deve ser revisada pela administradora antes de qualquer confirmação.
+Solicitações iniciais de agendamento são gravadas pelo SDK web diretamente em `/agendamentos`, com
+validação nas Security Rules contra o perfil do cliente e o serviço ativo. A confirmação do sinal via
+Pix é processada pela API Node auto-hospedada em `apps/payments-api`, destinada ao VPS via Coolify, sem
+Cloud Functions. Ela valida o Firebase ID token, confere preço e sinal com o catálogo do Firestore,
+cria a cobrança Pix no Mercado Pago com idempotência e confirma o pagamento somente após consultar
+o provedor a partir de um webhook assinado. O sinal confirmado é persistido em `/pagamentos`; o
+agendamento só muda para `confirmado` quando o pagamento é aprovado e não há liberação médica
+pendente. A verificação do horário ainda não é transacional no momento de criação da solicitação.
 Sem Functions, a disponibilidade do cliente usa a configuração da clínica e o cache local. Uma
 consulta segura dos horários ocupados por todos os clientes exige uma projeção sem dados pessoais,
 que ainda não existe.

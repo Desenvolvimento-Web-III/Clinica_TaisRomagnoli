@@ -23,7 +23,7 @@ const {
   mockAuth,
   mockDoc,
   mockGetDoc,
-  mockRunTransaction,
+  mockSetDoc,
 } = vi.hoisted(() => ({
   mockGetDocs: vi.fn(),
   mockCollection: vi.fn(),
@@ -32,7 +32,7 @@ const {
   mockOrderBy: vi.fn(),
   mockDoc: vi.fn(),
   mockGetDoc: vi.fn(),
-  mockRunTransaction: vi.fn(),
+  mockSetDoc: vi.fn(),
   mockAuth: {
     currentUser: { uid: 'user-456', getIdToken: async () => 'fake-jwt-token' } as {
       uid: string;
@@ -48,8 +48,9 @@ vi.mock('firebase/firestore', () => ({
   getDocs: (...args: unknown[]) => mockGetDocs(...args),
   orderBy: (...args: unknown[]) => mockOrderBy(...args),
   query: (...args: unknown[]) => mockQuery(...args),
-  runTransaction: (...args: unknown[]) => mockRunTransaction(...args),
-  setDoc: vi.fn(),
+  runTransaction: vi.fn(),
+  setDoc: (...args: unknown[]) => mockSetDoc(...args),
+  Timestamp: { fromMillis: (millis: number) => ({ toMillis: () => millis }) },
   where: (...args: unknown[]) => mockWhere(...args),
 }));
 
@@ -68,7 +69,7 @@ describe('agendamentos-service', () => {
     global.fetch = vi.fn();
     mockDoc.mockReset();
     mockGetDoc.mockReset();
-    mockRunTransaction.mockReset();
+    mockSetDoc.mockReset();
     mockAuth.currentUser = { uid: 'user-456', getIdToken: async () => 'fake-jwt-token' };
   });
 
@@ -109,7 +110,7 @@ describe('agendamentos-service', () => {
     expect(ui.observacao).toBe('Preferência por óleo neutro');
   });
 
-  it('consome o crédito de sinal e cria o novo agendamento na mesma transação', async () => {
+  it('associa o crédito ao agendamento sem consumi-lo antes da liquidação do sinal', async () => {
     mockDoc.mockImplementation((_db: unknown, collection: string, id: string) => ({
       path: `${collection}/${id}`,
     }));
@@ -143,22 +144,12 @@ describe('agendamentos-service', () => {
       return { exists: () => true, data: () => credito };
     });
 
-    const transaction = {
-      get: vi.fn().mockResolvedValue({ exists: () => true, data: () => credito }),
-      update: vi.fn(),
-      set: vi.fn(),
-    };
-    mockRunTransaction.mockImplementation(
-      async (_db: unknown, callback: (tx: typeof transaction) => Promise<void>) =>
-        callback(transaction),
-    );
-
     const resultado = await criarAgendamentoFirestore({
       servicoId: 'reiki',
       servicoNome: 'Reiki',
       duracaoMinutos: 60,
       valorTotalEmCentavos: 12000,
-      dataHoraInicio: '2026-12-01T13:00:00.000Z',
+      dataHoraInicio: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       metodoPagamento: 'pix',
       creditoAgendamentoId: 'ag-cancelado',
     });
@@ -166,18 +157,12 @@ describe('agendamentos-service', () => {
     expect(resultado.erro).toBeUndefined();
     expect(resultado.dados?.valorSinalEmCentavos).toBe(3600);
     expect(resultado.dados?.creditoAgendamentoOrigemId).toBe('ag-cancelado');
-    expect(transaction.update).toHaveBeenCalledWith(
-      { path: 'agendamentos/ag-cancelado' },
-      expect.objectContaining({
-        sinalDisponivelReagendamento: false,
-        sinalTransferidoParaAgendamentoId: expect.any(String),
-      }),
-    );
-    expect(transaction.set).toHaveBeenCalledWith(
+    expect(mockSetDoc).toHaveBeenCalledWith(
       expect.objectContaining({ path: expect.stringMatching(/^agendamentos\/ag-/) }),
       expect.objectContaining({
         creditoAgendamentoOrigemId: 'ag-cancelado',
         valorSinalEmCentavos: 3600,
+        reservaExpiraEm: expect.anything(),
       }),
     );
   });

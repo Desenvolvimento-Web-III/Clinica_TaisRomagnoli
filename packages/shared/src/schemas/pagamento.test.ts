@@ -42,19 +42,17 @@ describe('Schema e Regras de Cobrança do Sinal de 30% (pagamento.ts)', () => {
   });
 
   describe('gerarDadosCobrancaSinal', () => {
-    it('gera dados de cobrança Pix com chave e código copia e cola', () => {
-      const dados = gerarDadosCobrancaSinal({
-        cobrancaId: 'cob-1234567890',
-        metodoPagamento: 'pix',
-        valorSinalEmCentavos: 4500,
-        servicoNome: 'Massagem Relaxante',
-      });
-
-      expect(dados.metodo).toBe('pix');
-      expect(dados.chavePix).toBe('financeiro@clinicataisromagnoli.com.br');
-      expect(dados.codigoPixCopiaECola).toContain('BR.GOV.BCB.PIX');
-      expect(dados.instrucoes).toContain('R$ 45,00');
-      expect(dados.instrucoes).toContain('Massagem Relaxante');
+    it('não gera Pix fictício; exige a integração real do Mercado Pago', () => {
+      expect(() =>
+        gerarDadosCobrancaSinal({
+          cobrancaId: 'cob-1234567890',
+          metodoPagamento: 'pix',
+          valorSinalEmCentavos: 4500,
+          servicoNome: 'Massagem Relaxante',
+        }),
+      ).toThrow(
+        'Pix deve ser gerado pela API do Mercado Pago; este gerador simulado não é válido.',
+      );
     });
 
     it('gera dados de cobrança para boleto', () => {

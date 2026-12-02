@@ -6,6 +6,7 @@ Este documento registra decisões; não representa funcionalidades implementadas
 - A área administrativa será acessível somente por conta autorizada.
 - Clientes nunca acessarão dados administrativos.
 - Agendamento feito pelo cliente exigirá sinal de 30%.
+- O horário reservado pelo cliente para pagamento via Pix fica retido por 30 minutos; depois do vencimento da cobrança, a reserva expira e o horário volta a ficar disponível.
 - A administradora poderá criar agendamento presencial sem sinal.
 - Cancelamento será permitido com pelo menos três horas de antecedência.
 - Não haverá estorno em dinheiro.

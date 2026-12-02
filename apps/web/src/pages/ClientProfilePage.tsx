@@ -8,7 +8,8 @@ import { useOptionalAuth } from '@/features/auth/auth-context';
 import { getUserDisplayName, getUserInitials } from '@/features/auth/user-display';
 import { LogoutButton } from '@/features/auth/components/LogoutButton';
 import { auth, db } from '@/lib/firebase';
-import type { ContactPreferences } from '@clinica/shared';
+import { getFirebaseErrorCode } from '@/lib/firebase-error';
+import { normalizarCpf, validarCpf, type ContactPreferences } from '@clinica/shared';
 import {
   consultarRecorrenciaCliente,
   type ClientRecorrenciaData,
@@ -24,15 +25,29 @@ const profileSchema = z.object({
     .string()
     .min(1, 'O telefone é obrigatório')
     .regex(/^\(\d{2}\)\d{5}-\d{4}$/, 'Formato de telefone inválido. Use (XX)XXXXX-XXXX'),
+  cpf: z.string().superRefine((cpf, context) => {
+    if (cpf && !validarCpf(cpf)) {
+      context.addIssue({ code: 'custom', message: 'Informe um CPF válido.' });
+    }
+  }),
 });
 
-type ProfileErrors = Partial<Record<'nome' | 'telefone', string>>;
+type ProfileErrors = Partial<Record<'nome' | 'telefone' | 'cpf', string>>;
 
 function formatTelefone(value: string): string {
   const cleaned = value.replace(/\D/g, '').slice(0, 11);
   if (cleaned.length <= 2) return cleaned ? `(${cleaned}` : '';
   if (cleaned.length <= 7) return `(${cleaned.slice(0, 2)})${cleaned.slice(2)}`;
   return `(${cleaned.slice(0, 2)})${cleaned.slice(2, 7)}-${cleaned.slice(7)}`;
+}
+
+function formatCpf(value: string): string {
+  const cleaned = normalizarCpf(value);
+  if (cleaned.length <= 3) return cleaned;
+  if (cleaned.length <= 6) return `${cleaned.slice(0, 3)}.${cleaned.slice(3)}`;
+  if (cleaned.length <= 9)
+    return `${cleaned.slice(0, 3)}.${cleaned.slice(3, 6)}.${cleaned.slice(6)}`;
+  return `${cleaned.slice(0, 3)}.${cleaned.slice(3, 6)}.${cleaned.slice(6, 9)}-${cleaned.slice(9)}`;
 }
 
 const defaultPreferences: ContactPreferences = {
@@ -50,6 +65,7 @@ export function ClientProfilePage() {
 
   const [nome, setNome] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [cpf, setCpf] = useState('');
   const [preferencias, setPreferencias] = useState<ContactPreferences>(defaultPreferences);
   const [recorrencia, setRecorrencia] = useState<ClientRecorrenciaData | null>(null);
   const [errors, setErrors] = useState<ProfileErrors>({});
@@ -86,6 +102,7 @@ export function ClientProfilePage() {
           const data = snapshot.data();
           if (data.nome) setNome(data.nome);
           if (data.telefone) setTelefone(formatTelefone(data.telefone));
+          if (data.cpf) setCpf(formatCpf(data.cpf));
           if (data.preferenciasContato) {
             setPreferencias({
               whatsapp: data.preferenciasContato.whatsapp ?? true,
@@ -146,6 +163,11 @@ export function ClientProfilePage() {
     }
   };
 
+  const handleCpfChange = (e: ChangeEvent<HTMLInputElement>) => {
+    setCpf(formatCpf(e.target.value));
+    if (errors.cpf) setErrors((current) => ({ ...current, cpf: undefined }));
+  };
+
   const handleNomeChange = (e: ChangeEvent<HTMLInputElement>) => {
     setNome(e.target.value);
     if (errors.nome) {
@@ -162,7 +184,7 @@ export function ClientProfilePage() {
     setSuccessMessage(null);
     setErrorMessage(null);
 
-    const result = profileSchema.safeParse({ nome, telefone });
+    const result = profileSchema.safeParse({ nome, telefone, cpf: normalizarCpf(cpf) });
     if (!result.success) {
       const fieldErrors: ProfileErrors = {};
       result.error.issues.forEach((issue) => {
@@ -183,6 +205,7 @@ export function ClientProfilePage() {
     try {
       const cleanNome = nome.trim();
       const cleanTelefone = telefone.trim();
+      const cleanCpf = normalizarCpf(cpf);
 
       // Atualiza o perfil no Firebase Auth
       if (auth?.currentUser) {
@@ -197,6 +220,7 @@ export function ClientProfilePage() {
           {
             nome: cleanNome,
             telefone: cleanTelefone,
+            cpf: cleanCpf,
             preferenciasContato: preferencias,
             updatedAt: new Date().toISOString(),
           },
@@ -205,8 +229,14 @@ export function ClientProfilePage() {
       }
 
       setSuccessMessage('Perfil e preferências atualizados com sucesso!');
-    } catch {
-      setErrorMessage('Não foi possível salvar as alterações. Tente novamente mais tarde.');
+    } catch (error: unknown) {
+      if (getFirebaseErrorCode(error) === 'permission-denied') {
+        setErrorMessage(
+          'O Firebase recusou a gravação do perfil. Publique as Security Rules atualizadas do projeto para permitir salvar o CPF.',
+        );
+      } else {
+        setErrorMessage('Não foi possível salvar as alterações. Tente novamente mais tarde.');
+      }
     } finally {
       setSaving(false);
     }
@@ -443,6 +473,52 @@ export function ClientProfilePage() {
                         className="mt-1.5 text-xs font-medium text-[var(--color-error-text)]"
                       >
                         {errors.telefone}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* CPF utilizado pelo Mercado Pago na identificação do pagador do Pix */}
+                  <div>
+                    <label
+                      htmlFor="profile-cpf"
+                      className="mb-1.5 block text-sm font-medium text-[var(--color-text-secondary)]"
+                    >
+                      CPF
+                    </label>
+                    <input
+                      id="profile-cpf"
+                      name="cpf"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={14}
+                      disabled={saving}
+                      value={cpf}
+                      onChange={handleCpfChange}
+                      placeholder="000.000.000-00"
+                      aria-invalid={Boolean(errors.cpf)}
+                      aria-describedby={errors.cpf ? 'cpf-error' : 'cpf-help'}
+                      className={`min-h-11 w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[var(--color-text-primary)] transition-colors placeholder:text-[var(--color-icon-muted)] disabled:bg-[var(--color-canvas-neutral)] ${
+                        errors.cpf
+                          ? 'border-[var(--color-error-border)]'
+                          : 'border-[var(--color-border-default)] hover:border-[var(--color-brand-primary)]'
+                      }`}
+                    />
+                    {errors.cpf ? (
+                      <p
+                        id="cpf-error"
+                        role="alert"
+                        className="mt-1.5 text-xs font-medium text-[var(--color-error-text)]"
+                      >
+                        {errors.cpf}
+                      </p>
+                    ) : (
+                      <p
+                        id="cpf-help"
+                        className="mt-1.5 text-xs text-[var(--color-text-secondary)]"
+                      >
+                        Necessário para identificar o pagador ao gerar seu Pix. Não será solicitado
+                        na tela de agendamento.
                       </p>
                     )}
                   </div>

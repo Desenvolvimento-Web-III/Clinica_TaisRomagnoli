@@ -11,6 +11,11 @@
 - Firestore e Storage terão autorização independente nas Security Rules.
 - A ficha de avaliação terá acesso restrito ao cliente proprietário e à administradora.
 - Service accounts, chaves privadas, tokens administrativos e segredos de pagamento são proibidos no frontend.
+- O token de acesso do Mercado Pago, segredo de assinatura do webhook e credencial Firebase Admin existem somente como variáveis privadas do processo da API `apps/payments-api` no VPS. Nunca use prefixo `VITE_` para esses segredos.
+- A API de pagamentos valida o Firebase ID token e o vínculo do agendamento com o cliente, obtém preço e sinal atuais no catálogo do Firestore, e usa chave de idempotência do provedor para evitar cobranças duplicadas.
+- O CPF fica no documento privado `/clientes/{uid}`, pode ser atualizado pelo próprio titular após validação de formato nas Security Rules, e não é incluído no documento de agendamento. A API Admin valida os dígitos verificadores antes de enviá-lo ao Mercado Pago como identificação do pagador.
+- A aprovação enviada pelo navegador não é confiável. O status do pagamento só é alterado com base em consulta autenticada à API do Mercado Pago disparada por webhook com assinatura HMAC válida. O valor e a moeda retornados pelo provedor precisam corresponder ao registro de cobrança.
+- A confirmação do pagamento registra o sinal mesmo quando há exigência médica pendente; nesse caso, o agendamento permanece sem confirmação até a liberação administrativa. A API Node auto-hospedada é usada para essa integração para evitar criar uma Cloud Function de cobrança.
 - O cadastro básico é legível pelo cliente proprietário e pela administradora; listagens são
   administrativas.
 - Histórico e pagamentos do perfil administrativo são legíveis somente pela administradora.

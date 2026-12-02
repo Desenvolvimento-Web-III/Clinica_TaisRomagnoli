@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import type { ClassificacaoCancelamento, StatusAgendamento } from '../types/agendamento.js';
+import type {
+  ClassificacaoCancelamento,
+  ReservaExpiracao,
+  StatusAgendamento,
+} from '../types/agendamento.js';
 
 export const statusAgendamentoSchema = z.enum([
   'pendente',
@@ -126,7 +130,19 @@ export const agendamentoSchema = z.object({
   metodoPagamento: metodoPagamentoSchema,
   origem: origemAgendamentoSchema,
   sinalIsento: z.boolean(),
-  reservaExpiraEm: z.string().optional(),
+  reservaExpiraEm: z
+    .union([
+      z.string(),
+      z.custom<{ toMillis(): number }>((value) =>
+        Boolean(
+          value &&
+          typeof value === 'object' &&
+          'toMillis' in value &&
+          typeof value.toMillis === 'function',
+        ),
+      ),
+    ])
+    .optional(),
   cobrancaSinalId: z.string().optional(),
   observacoes: z.string().optional(),
   canceladoEm: z.string().optional(),
@@ -143,6 +159,7 @@ export const agendamentoSchema = z.object({
   creditoAgendamentoOrigemId: z.string().optional(),
   sinalTransferidoParaAgendamentoId: z.string().optional(),
   sinalTransferidoEm: z.string().optional(),
+  creditoRestanteEmCentavos: z.number().int().nonnegative().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -195,12 +212,15 @@ export function calcularDataHoraFim(dataHoraInicioIso: string, duracaoMinutos: n
  */
 export const TEMPO_PADRAO_RESERVA_TEMPORARIA_MINUTOS = 15;
 
+/** Prazo escolhido para manter o horário reservado enquanto o cliente paga o Pix. */
+export const TEMPO_RESERVA_PIX_MINUTOS = 30;
+
 /**
  * Verifica se a reserva temporária de um agendamento com status pendente expirou.
  * Retorna true apenas se o status for 'pendente', possuir 'reservaExpiraEm' e a data de referência for posterior ou igual.
  */
 export function verificarReservaExpirada(
-  agendamento: { status?: string; reservaExpiraEm?: string | null },
+  agendamento: { status?: string; reservaExpiraEm?: ReservaExpiracao | null },
   dataReferencia: Date = new Date(),
 ): boolean {
   if (agendamento.status !== 'pendente') {
@@ -209,7 +229,13 @@ export function verificarReservaExpirada(
   if (!agendamento.reservaExpiraEm) {
     return false;
   }
-  const expiraEmMs = new Date(agendamento.reservaExpiraEm).getTime();
+  const expiraEm = agendamento.reservaExpiraEm;
+  const expiraEmMs =
+    typeof expiraEm === 'string'
+      ? new Date(expiraEm).getTime()
+      : typeof expiraEm === 'object' && typeof expiraEm.toMillis === 'function'
+        ? expiraEm.toMillis()
+        : Number.NaN;
   if (isNaN(expiraEmMs)) {
     return false;
   }

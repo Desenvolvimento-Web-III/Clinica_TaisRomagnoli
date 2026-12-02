@@ -16,10 +16,12 @@
   "scripts": {
     "dev": "npm run dev:web",
     "dev:web": "npm run dev -w @clinica/web",
+    "dev:payments-api": "npm run dev -w @clinica/payments-api",
     "emulators": "firebase emulators:start --project demo-clinica-local",
     "dev:full": "concurrently --kill-others --names web,emulators \"npm:dev:web\" \"npm:emulators\"",
-    "build": "npm run build -w @clinica/shared && npm run build:web && npm run build:functions",
+    "build": "npm run build -w @clinica/shared && npm run build:web && npm run build:functions && npm run build:payments-api",
     "build:web": "npm run build -w @clinica/web",
+    "build:payments-api": "npm run build -w @clinica/shared && npm run build -w @clinica/payments-api",
     "build:functions": "npm run build -w @clinica/functions",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier . --write",

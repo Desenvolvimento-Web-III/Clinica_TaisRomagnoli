@@ -251,6 +251,11 @@ service cloud.firestore {
         && data.saldoRestanteEmCentavos == data.valorTotalEmCentavos - data.valorSinalEmCentavos
         && (!data.sinalIsento || data.valorSinalEmCentavos == 0)
         && data.metodoPagamento in ['pix', 'cartao', 'boleto', 'dinheiro', 'presencial']
+        && (data.origem != 'app_cliente'
+          || data.metodoPagamento != 'pix'
+          || data.sinalIsento
+          || ('creditoAgendamentoOrigemId' in data)
+          || validTemporaryBookingExpiration(data))
         && data.keys().hasAll([
           'id', 'clienteId', 'clienteNome', 'servicoId', 'servicoNome', 'duracaoMinutos',
           'valorTotalEmCentavos', 'valorSinalEmCentavos', 'saldoRestanteEmCentavos',
@@ -263,16 +268,23 @@ service cloud.firestore {
           'servicoNome', 'duracaoMinutos', 'valorTotalEmCentavos', 'valorSinalEmCentavos',
           'saldoRestanteEmCentavos', 'dataHoraInicio', 'dataHoraFim', 'intervaloAposMinutos',
           'profissionalId', 'profissionalNome', 'status', 'metodoPagamento', 'origem',
-          'sinalIsento', 'observacoes', 'createdAt', 'updatedAt', 'creditoAgendamentoOrigemId'
+          'sinalIsento', 'observacoes', 'createdAt', 'updatedAt', 'creditoAgendamentoOrigemId',
+          'reservaExpiraEm'
         ])
         && (!('creditoAgendamentoOrigemId' in data)
           || validCreditTransferCreate(data));
     }
 
+    function validTemporaryBookingExpiration(data) {
+      return 'reservaExpiraEm' in data
+        && data.reservaExpiraEm is timestamp
+        && data.reservaExpiraEm > request.time
+        && data.reservaExpiraEm <= request.time + duration.value(30, 'm');
+    }
+
     function validCreditTransferCreate(data) {
       let sourcePath = /databases/$(database)/documents/agendamentos/$(data.creditoAgendamentoOrigemId);
       let sourceBefore = get(sourcePath).data;
-      let sourceAfter = getAfter(sourcePath).data;
       return data.creditoAgendamentoOrigemId is string
         && exists(sourcePath)
         && sourceBefore.clienteId == data.clienteId
@@ -283,32 +295,7 @@ service cloud.firestore {
         && sourceBefore.sinalDisponivelReagendamento == true
         && sourceBefore.valorSinalEmCentavos is int
         && sourceBefore.valorSinalEmCentavos > 0
-        && data.valorSinalEmCentavos == sourceBefore.valorSinalEmCentavos
-        && sourceAfter.sinalDisponivelReagendamento == false
-        && sourceAfter.sinalTransferidoParaAgendamentoId == data.id
-        && sourceAfter.sinalTransferidoEm == data.createdAt;
-    }
-
-    function validCreditTransferUpdate(agendamentoId) {
-      let targetId = request.resource.data.sinalTransferidoParaAgendamentoId;
-      let targetPath = /databases/$(database)/documents/agendamentos/$(targetId);
-      let targetAfter = getAfter(targetPath).data;
-      return (isOwner(resource.data.clienteId) || isAdmin())
-        && resource.data.status == 'cancelado'
-        && resource.data.classificacaoCancelamento == 'no_prazo'
-        && resource.data.sinalRetido == false
-        && resource.data.sinalPagoConfirmado == true
-        && resource.data.sinalDisponivelReagendamento == true
-        && request.resource.data.sinalDisponivelReagendamento == false
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'sinalDisponivelReagendamento', 'sinalTransferidoParaAgendamentoId',
-          'sinalTransferidoEm', 'updatedAt'
-        ])
-        && request.resource.data.sinalTransferidoEm is string
-        && existsAfter(targetPath)
-        && targetAfter.creditoAgendamentoOrigemId == agendamentoId
-        && targetAfter.clienteId == resource.data.clienteId
-        && targetAfter.valorSinalEmCentavos == resource.data.valorSinalEmCentavos;
+        && validTemporaryBookingExpiration(data);
     }
 
     // Coleção de clientes cadastrados
@@ -321,12 +308,16 @@ service cloud.firestore {
                     && request.resource.data.role == 'cliente'
                     && request.resource.data.status == 'ativo'
                     && request.resource.data.keys().hasOnly([
-                      'uid', 'nome', 'telefone', 'email', 'role', 'status', 'createdAt', 'preferenciasContato'
-                    ]);
+                      'uid', 'nome', 'telefone', 'email', 'role', 'status', 'createdAt', 'preferenciasContato', 'cpf'
+                    ])
+                    && (!('cpf' in request.resource.data)
+                      || request.resource.data.cpf.matches('^[0-9]{11}$'));
 
       allow update: if isOwner(uid)
                     && request.resource.data.diff(resource.data).affectedKeys()
-                      .hasOnly(['nome', 'telefone', 'preferenciasContato', 'updatedAt']);
+                      .hasOnly(['nome', 'telefone', 'preferenciasContato', 'updatedAt', 'cpf'])
+                    && (!('cpf' in request.resource.data)
+                      || request.resource.data.cpf.matches('^[0-9]{11}$'));
 
       allow delete: if false;
 
@@ -468,7 +459,8 @@ service cloud.firestore {
       ));
       allow create: if validBookingCreate(request.resource.data)
         && request.resource.data.id == agendamentoId;
-      allow update: if validCreditTransferUpdate(agendamentoId);
+      // A API privada de pagamentos faz a reserva/baixa do crédito com Admin SDK.
+      allow update: if false;
       allow delete: if false;
     }
 

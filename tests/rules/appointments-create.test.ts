@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { INITIAL_ANAMNESE_DATA } from '@clinica/shared';
+import { INITIAL_ANAMNESE_DATA, TEMPO_RESERVA_PIX_MINUTOS } from '@clinica/shared';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 
 describe('Security Rules: criação de agendamento direto no Firestore', () => {
@@ -32,6 +32,7 @@ describe('Security Rules: criação de agendamento direto no Firestore', () => {
     metodoPagamento: 'pix',
     origem: 'app_cliente',
     sinalIsento: false,
+    reservaExpiraEm: new Date(Date.now() + TEMPO_RESERVA_PIX_MINUTOS * 60_000),
     createdAt: '2026-11-24T12:00:00.000Z',
     updatedAt: '2026-11-24T12:00:00.000Z',
   };
@@ -132,7 +133,7 @@ describe('Security Rules: criação de agendamento direto no Firestore', () => {
     );
   });
 
-  it('transfere uma única vez o sinal de cancelamento no prazo para um novo agendamento', async () => {
+  it('permite vincular crédito válido sem consumi-lo antes do pagamento do sinal', async () => {
     await testEnvironment.withSecurityRulesDisabled(async (context) => {
       await context.firestore().doc('agendamentos/ag-cancelado').set({
         id: 'ag-cancelado',
@@ -148,50 +149,22 @@ describe('Security Rules: criação de agendamento direto no Firestore', () => {
 
     const db = testEnvironment.authenticatedContext('cliente-1').firestore();
     const source = db.doc('agendamentos/ag-cancelado');
-    const target = db.doc('agendamentos/ag-reagendado');
-    const transferredBooking = {
+    const bookingWithCredit = {
       ...booking,
       id: 'ag-reagendado',
-      valorSinalEmCentavos: 3600,
-      saldoRestanteEmCentavos: 8400,
       creditoAgendamentoOrigemId: 'ag-cancelado',
     };
 
-    await assertSucceeds(
-      db.runTransaction(async (transaction) => {
-        await transaction.get(source);
-        transaction.update(source, {
-          sinalDisponivelReagendamento: false,
-          sinalTransferidoParaAgendamentoId: 'ag-reagendado',
-          sinalTransferidoEm: transferredBooking.createdAt,
-          updatedAt: transferredBooking.createdAt,
-        });
-        transaction.set(target, transferredBooking);
-      }),
-    );
+    await assertSucceeds(db.doc('agendamentos/ag-reagendado').set(bookingWithCredit));
 
     const sourceData = (await source.get()).data();
-    if (!sourceData) throw new Error('Crédito de origem não encontrado após a transferência.');
-    if (sourceData.sinalDisponivelReagendamento !== false) {
-      throw new Error('O crédito de origem continuou disponível após a transferência.');
+    if (!sourceData?.sinalDisponivelReagendamento) {
+      throw new Error('O crédito deve permanecer disponível até o pagamento do sinal.');
     }
-    if (sourceData.sinalTransferidoParaAgendamentoId !== 'ag-reagendado') {
-      throw new Error('O crédito não foi vinculado ao novo agendamento.');
-    }
-
     await assertFails(
-      db.runTransaction(async (transaction) => {
-        await transaction.get(source);
-        transaction.update(source, {
-          sinalDisponivelReagendamento: false,
-          sinalTransferidoParaAgendamentoId: 'ag-reagendado-2',
-          sinalTransferidoEm: transferredBooking.createdAt,
-          updatedAt: transferredBooking.createdAt,
-        });
-        transaction.set(db.doc('agendamentos/ag-reagendado-2'), {
-          ...transferredBooking,
-          id: 'ag-reagendado-2',
-        });
+      source.update({
+        sinalDisponivelReagendamento: false,
+        sinalTransferidoParaAgendamentoId: 'ag-reagendado',
       }),
     );
   });
@@ -211,20 +184,10 @@ describe('Security Rules: criação de agendamento direto no Firestore', () => {
     });
 
     const db = testEnvironment.authenticatedContext('cliente-1').firestore();
-    const source = db.doc('agendamentos/ag-tardio');
     await assertFails(
-      db.runTransaction(async (transaction) => {
-        await transaction.get(source);
-        transaction.update(source, {
-          sinalDisponivelReagendamento: false,
-          sinalTransferidoParaAgendamentoId: 'ag-reagendado',
-          sinalTransferidoEm: booking.createdAt,
-          updatedAt: booking.createdAt,
-        });
-        transaction.set(db.doc('agendamentos/ag-reagendado'), {
-          ...booking,
-          creditoAgendamentoOrigemId: 'ag-tardio',
-        });
+      db.doc('agendamentos/ag-reagendado').set({
+        ...booking,
+        creditoAgendamentoOrigemId: 'ag-tardio',
       }),
     );
 

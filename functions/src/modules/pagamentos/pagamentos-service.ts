@@ -105,6 +105,13 @@ export async function gerarCobrancaSinalService(
     }
   }
 
+  if (parsed.metodoPagamento === 'pix') {
+    throw new PagamentoBusinessError(
+      'A cobrança Pix simulada foi desativada. Use o checkout da API do Mercado Pago para gerar um código válido.',
+      410,
+    );
+  }
+
   // 4. Cálculo do sinal de 30% com base no valor do serviço
   const calculo = calcularCobrancaSinal(valorTotalEmCentavos, 30);
   const cobrancaId = `cob-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
@@ -220,7 +227,7 @@ export async function listarPagamentosClienteService(
 }
 
 /**
- * Confirma o pagamento do sinal de 30% (ex: baixa manual pela administradora ou simulação de confirmação Pix).
+ * Registra a confirmação administrativa do sinal em fluxos legados; Pix online é confirmado pelo webhook do Mercado Pago.
  * Atualiza status para 'pago', preenche data de pagamento e se houver agendamento associado, pode atualizá-lo para confirmado.
  */
 export async function confirmarPagamentoSinalService(

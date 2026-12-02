@@ -69,5 +69,6 @@ export * from './schemas/anamnese.js';
 export * from './schemas/indicadores-painel.js';
 export * from './reports/admin-reports.js';
 export * from './schemas/auditoria.js';
+export * from './utils/cpf.js';
 export * from './schemas/pagamento.js';
 export * from './schemas/whatsapp.js';
