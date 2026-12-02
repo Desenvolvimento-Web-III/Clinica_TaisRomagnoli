@@ -325,6 +325,27 @@ describe('Security Rules: Permissões de Administradora e Propriedade de Dados d
       );
     });
 
+    it('permite ao titular salvar CPF normalizado e limpar o campo', async () => {
+      const ownerDb = testEnvironment
+        .authenticatedContext('cliente-joao', { role: 'cliente' })
+        .firestore();
+      const profile = ownerDb.doc('clientes/cliente-joao');
+
+      await assertSucceeds(profile.update({ cpf: '52998224725' }));
+      await assertSucceeds(profile.update({ cpf: '' }));
+    });
+
+    it('recusa CPF formatado, incompleto ou não textual nas regras do Firestore', async () => {
+      const ownerDb = testEnvironment
+        .authenticatedContext('cliente-joao', { role: 'cliente' })
+        .firestore();
+      const profile = ownerDb.doc('clientes/cliente-joao');
+
+      await assertFails(profile.update({ cpf: '529.982.247-25' }));
+      await assertFails(profile.update({ cpf: '123' }));
+      await assertFails(profile.update({ cpf: 52998224725 }));
+    });
+
     it('rejeita CEP inválido e alteração de campos financeiros ou administrativos', async () => {
       const ownerDb = testEnvironment
         .authenticatedContext('cliente-joao', { role: 'cliente' })

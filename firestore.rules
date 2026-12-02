@@ -125,7 +125,7 @@ service cloud.firestore {
     function validClienteProfileUpdate() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return changed.hasOnly([
-          'nome', 'telefone', 'cep', 'email', 'preferenciasContato', 'updatedAt'
+          'nome', 'telefone', 'cep', 'email', 'preferenciasContato', 'updatedAt', 'cpf'
         ])
         && (!changed.hasAny(['nome'])
           || (request.resource.data.nome is string
@@ -157,7 +157,11 @@ service cloud.firestore {
               || request.resource.data.preferenciasContato.lembretesAgendamento is bool)))
         && (!changed.hasAny(['updatedAt'])
           || (request.resource.data.updatedAt is string
-            && request.resource.data.updatedAt.size() <= 40));
+            && request.resource.data.updatedAt.size() <= 40))
+        && (!changed.hasAny(['cpf'])
+          || (request.resource.data.cpf is string
+            && (request.resource.data.cpf == ''
+              || request.resource.data.cpf.matches('^[0-9]{11}$'))));
     }
 
     function validReminderQueueItem(data, agendamentoId) {
@@ -309,8 +313,12 @@ service cloud.firestore {
                     && request.resource.data.role == 'cliente'
                     && request.resource.data.status == 'ativo'
                     && request.resource.data.keys().hasOnly([
-                      'uid', 'nome', 'telefone', 'cep', 'email', 'role', 'status', 'createdAt', 'preferenciasContato'
+                      'uid', 'nome', 'telefone', 'cep', 'email', 'role', 'status', 'createdAt', 'preferenciasContato', 'cpf'
                     ])
+                    && (!('cpf' in request.resource.data)
+                      || (request.resource.data.cpf is string
+                        && (request.resource.data.cpf == ''
+                          || request.resource.data.cpf.matches('^[0-9]{11}$'))))
                     && (!('cep' in request.resource.data)
                       || (request.resource.data.cep is string
                         && request.resource.data.cep.matches('^[0-9]{5}-?[0-9]{3}$')));
