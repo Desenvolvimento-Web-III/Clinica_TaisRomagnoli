@@ -594,17 +594,19 @@ async function reconcileProviderPayment(
       atualizadoEm: FieldValue.serverTimestamp(),
       updatedAt: new Date().toISOString(),
     });
-    if (providerPayment.status === 'approved') {
-      if (booking.clienteId === current.clienteId && booking.status === 'pendente') {
-        const bookingPaymentUpdate = getBookingAfterApprovedSignal(booking, anamnese);
-        transaction.update(bookingRef, {
-          cobrancaSinalId: current.id,
-          pagoEm: FieldValue.serverTimestamp(),
-          reservaExpiraEm: FieldValue.delete(),
-          ...(bookingPaymentUpdate || {}),
-          updatedAt: new Date().toISOString(),
-        });
-      }
+    if (providerPayment.status === 'approved' && booking.clienteId === current.clienteId) {
+      const bookingPaymentUpdate = getBookingAfterApprovedSignal(
+        booking,
+        anamnese,
+        typeof current.valorEmCentavos === 'number' ? current.valorEmCentavos : undefined,
+      );
+      transaction.update(bookingRef, {
+        cobrancaSinalId: current.id,
+        pagoEm: FieldValue.serverTimestamp(),
+        reservaExpiraEm: FieldValue.delete(),
+        ...(bookingPaymentUpdate || {}),
+        updatedAt: new Date().toISOString(),
+      });
     }
   });
 }

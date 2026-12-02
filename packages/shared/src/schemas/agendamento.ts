@@ -136,6 +136,7 @@ export const agendamentoSchema = z.object({
   status: statusAgendamentoSchema,
   statusPagamento: statusPagamentoAgendamentoSchema.optional(),
   valorSinalPagoEmCentavos: z.number().int().nonnegative().optional(),
+  sinalPagoConfirmado: z.boolean().optional(),
   metodoPagamento: metodoPagamentoSchema,
   origem: origemAgendamentoSchema,
   sinalIsento: z.boolean(),
