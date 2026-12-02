@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminAgendaBloqueiosPage } from './AdminAgendaBloqueiosPage';
 import { buscarClientesAdmin } from '@/services/clientes-admin-service';
 import * as agendaAdminService from '@/services/agenda-admin-service';
@@ -27,6 +27,8 @@ function dataFuturaLocal(): string {
 
 describe('AdminAgendaBloqueiosPage', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-30T12:00:00'));
     vi.clearAllMocks();
     vi.mocked(buscarClientesAdmin).mockResolvedValue(clients);
     vi.spyOn(agendaAdminService, 'listarBloqueiosAdmin').mockResolvedValue([]);
@@ -82,6 +84,10 @@ describe('AdminAgendaBloqueiosPage', () => {
       id: 'fixed-1',
       removido: true,
     });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   const renderPage = () => render(<AdminAgendaBloqueiosPage />, { wrapper: MemoryRouter });
