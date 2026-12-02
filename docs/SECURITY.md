@@ -19,6 +19,9 @@
   escrita. Não reutilize essa credencial fora do serviço nem a exponha ao navegador.
 - O cadastro básico é legível pelo cliente proprietário e pela administradora; listagens são
   administrativas.
+- O CPF é gravado no perfil `/clientes/{uid}` somente pelo titular. As Security Rules aceitam o
+  campo vazio ou uma sequência normalizada de 11 dígitos e recusam outros formatos; a validação dos
+  dígitos verificadores ocorre no fluxo de pagamento antes do envio ao provedor.
 - Histórico e pagamentos do perfil administrativo são legíveis somente pela administradora.
 - A anamnese é legível somente pelo cliente proprietário e pela administradora.
 - Escritas em histórico, pagamentos e anamnese permanecem bloqueadas até a validação dos fluxos

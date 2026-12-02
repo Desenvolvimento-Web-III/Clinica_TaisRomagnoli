@@ -161,7 +161,11 @@ service cloud.firestore {
               || request.resource.data.preferenciasContato.lembretesAgendamento is bool)))
         && (!changed.hasAny(['updatedAt'])
           || (request.resource.data.updatedAt is string
-            && request.resource.data.updatedAt.size() <= 40));
+            && request.resource.data.updatedAt.size() <= 40))
+        && (!changed.hasAny(['cpf'])
+          || (request.resource.data.cpf is string
+            && (request.resource.data.cpf == ''
+              || request.resource.data.cpf.matches('^[0-9]{11}$'))));
     }
 
     function validReminderQueueItem(data, agendamentoId) {
