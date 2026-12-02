@@ -1,6 +1,15 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookingCalendar } from './BookingCalendar';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-30T12:00:00'));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function renderCalendar(diasAtivosClinica: number[]) {
   render(
