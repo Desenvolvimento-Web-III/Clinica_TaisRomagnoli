@@ -33,6 +33,37 @@ export interface CreatePixPaymentInput {
   webhookUrl: string;
 }
 
+export class MercadoPagoRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly providerCode: string | undefined,
+    readonly requestId: string | undefined,
+  ) {
+    super(
+      `Mercado Pago recusou a criação da cobrança (HTTP ${status}${providerCode ? `, ${providerCode}` : ''}).`,
+    );
+    this.name = 'MercadoPagoRequestError';
+  }
+}
+
+function extractProviderErrorCode(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
+
+  const body = payload as { error?: unknown; cause?: unknown };
+  const causes = Array.isArray(body.cause) ? body.cause : [];
+  const candidate = causes
+    .map((cause) => {
+      if (!cause || typeof cause !== 'object' || Array.isArray(cause)) return undefined;
+      return (cause as { code?: unknown }).code;
+    })
+    .find((code) => typeof code === 'string' || typeof code === 'number');
+  const code = candidate ?? body.error;
+
+  if (typeof code !== 'string' && typeof code !== 'number') return undefined;
+  const normalized = String(code);
+  return /^[A-Za-z0-9_.-]{1,80}$/.test(normalized) ? normalized : undefined;
+}
+
 /** Valida o CRC16-CCITT-FALSE (tag 63) do Pix EMV copia e cola. */
 export function isValidPixPayload(payload: string): boolean {
   if (!payload.startsWith('000201') || !payload.toLowerCase().includes('br.gov.bcb.pix')) {
@@ -86,7 +117,12 @@ export async function createMercadoPagoPixPayment(
   });
 
   if (!response.ok) {
-    throw new Error(`Mercado Pago recusou a criação da cobrança (HTTP ${response.status}).`);
+    const payload: unknown = await response.json().catch(() => undefined);
+    throw new MercadoPagoRequestError(
+      response.status,
+      extractProviderErrorCode(payload),
+      response.headers.get('x-request-id') || undefined,
+    );
   }
 
   const payment = (await response.json()) as MercadoPagoPixResponse;

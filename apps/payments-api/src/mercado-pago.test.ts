@@ -5,6 +5,7 @@ import {
   createPixPaymentBody,
   isValidPixPayload,
   mapMercadoPagoStatus,
+  MercadoPagoRequestError,
   verifyMercadoPagoWebhookSignature,
 } from './mercado-pago.js';
 
@@ -92,10 +93,34 @@ describe('Mercado Pago Pix helpers', () => {
     );
   });
 
-  it('falha com mensagem sanitizada quando Mercado Pago recusa a cobrança', async () => {
+  it('expõe código e ID de suporte sanitizados quando Mercado Pago recusa a cobrança', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          message: 'O provedor não deve devolver dados sensíveis ao frontend.',
+          error: 'bad_request',
+          cause: [{ code: 'invalid_token', description: 'Token inválido.' }],
+        }),
+        { status: 401, headers: { 'x-request-id': 'request-123' } },
+      ),
+    );
+    const request = createMercadoPagoPixPayment(input, 'test-token', fetcher);
+
+    await expect(request).rejects.toBeInstanceOf(MercadoPagoRequestError);
+    await expect(request).rejects.toMatchObject({
+      name: 'MercadoPagoRequestError',
+      status: 401,
+      providerCode: 'invalid_token',
+      requestId: 'request-123',
+      message: 'Mercado Pago recusou a criação da cobrança (HTTP 401, invalid_token).',
+    });
+  });
+
+  it('mantém erro HTTP sem código quando a resposta do provedor não é JSON', async () => {
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValue(new Response('sensitive provider body', { status: 400 }));
+      .mockResolvedValue(new Response('invalid response', { status: 400 }));
+
     await expect(createMercadoPagoPixPayment(input, 'test-token', fetcher)).rejects.toThrow(
       'Mercado Pago recusou a criação da cobrança (HTTP 400).',
     );

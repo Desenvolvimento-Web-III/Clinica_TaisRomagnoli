@@ -19,6 +19,7 @@ import {
   createMercadoPagoPixPayment,
   getMercadoPagoPayment,
   mapMercadoPagoStatus,
+  MercadoPagoRequestError,
   verifyMercadoPagoWebhookSignature,
   type MercadoPagoPixResponse,
 } from './mercado-pago.js';
@@ -407,6 +408,20 @@ async function handleCreatePix(
         });
       }
     });
+    if (error instanceof MercadoPagoRequestError) {
+      console.warn('Mercado Pago recusou a cobrança Pix.', {
+        status: error.status,
+        code: error.providerCode,
+        requestId: error.requestId,
+      });
+      sendJson(response, 502, {
+        error: error.message,
+        code: error.providerCode,
+        requestId: error.requestId,
+      });
+      return;
+    }
+
     const message = error instanceof Error ? error.message : 'Erro ao gerar Pix.';
     sendJson(response, 502, { error: message });
   }
