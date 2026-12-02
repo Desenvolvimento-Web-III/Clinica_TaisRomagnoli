@@ -12,6 +12,12 @@ vi.mock('@/features/auth/auth-context', () => ({
   useOptionalAuth: () => mockUseOptionalAuth(),
 }));
 
+const dataFuturaTeste = new Date();
+dataFuturaTeste.setDate(dataFuturaTeste.getDate() + 5);
+dataFuturaTeste.setHours(14, 0, 0, 0);
+const dataSeguinteTeste = new Date(dataFuturaTeste);
+dataSeguinteTeste.setDate(dataSeguinteTeste.getDate() + 1);
+
 const agendamentosTeste: Agendamento[] = [
   {
     id: 'ag-101',
@@ -22,7 +28,7 @@ const agendamentosTeste: Agendamento[] = [
     duracaoMinutos: 60,
     profissionalId: 'prof-1',
     profissionalNome: 'Tais Romagnoli',
-    dataHoraIso: '2026-10-15T14:00:00.000Z',
+    dataHoraIso: dataFuturaTeste.toISOString(),
     dataFormatada: 'Qui, 15 de Outubro',
     horarioFormatado: '14:00 - 15:00',
     valorTotal: 150,
@@ -38,7 +44,7 @@ const agendamentosTeste: Agendamento[] = [
     duracaoMinutos: 60,
     profissionalId: 'prof-1',
     profissionalNome: 'Tais Romagnoli',
-    dataHoraIso: '2026-10-16T10:00:00.000Z',
+    dataHoraIso: dataSeguinteTeste.toISOString(),
     dataFormatada: 'Sex, 16 de Outubro',
     horarioFormatado: '10:00 - 11:00',
     valorTotal: 160,
@@ -136,6 +142,37 @@ describe('AgendamentosPage', () => {
     expect(screen.queryByText('Massagem Relaxante com Óleos')).not.toBeInTheDocument();
   });
 
+  it('oculta cancelados, pagamentos expirados e atendimentos de dias anteriores', async () => {
+    vi.mocked(agendamentosService.carregarAgendamentos).mockResolvedValue({
+      agendamentos: [
+        ...agendamentosTeste,
+        { ...agendamentosTeste[0]!, id: 'ag-cancelado', status: 'cancelado' },
+        {
+          ...agendamentosTeste[0]!,
+          id: 'ag-pagamento-expirado',
+          status: 'pendente',
+          statusPagamento: 'expirado',
+        },
+        {
+          ...agendamentosTeste[0]!,
+          id: 'ag-data-passada',
+          dataHoraIso: '2020-01-01T14:00:00.000Z',
+          status: 'concluido',
+        },
+      ],
+      sincronizadoComBackend: true,
+    });
+
+    await renderPage();
+
+    expect(screen.getByTestId('agendamentos-list')).toBeInTheDocument();
+    expect(screen.getByText('Massagem Relaxante com Óleos')).toBeInTheDocument();
+    expect(screen.getByText('Drenagem Linfática Corporal')).toBeInTheDocument();
+    expect(screen.getAllByTestId(/agendamento-card-ag-/)).toHaveLength(2);
+    expect(screen.queryByTestId('tab-cancelado')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('tab-todos')).getByText('2')).toBeInTheDocument();
+  });
+
   it('abre cancelamento e envia a solicitação ao backend', async () => {
     vi.mocked(agendamentosService.carregarAgendamentos).mockResolvedValue({
       agendamentos: agendamentosTeste,
@@ -151,6 +188,7 @@ describe('AgendamentosPage', () => {
     expect(await screen.findByTestId('toast-feedback')).toHaveTextContent(
       'Agendamento cancelado com sucesso.',
     );
+    expect(screen.queryByTestId('agendamento-card-ag-101')).not.toBeInTheDocument();
     expect(agendamentosService.cancelarAgendamentoBackend).toHaveBeenCalledWith(
       expect.objectContaining({ agendamentoId: 'ag-101' }),
     );
@@ -180,7 +218,9 @@ describe('AgendamentosPage', () => {
     fireEvent.click(screen.getByTestId('detalhes-button-ag-101'));
     const modal = screen.getByTestId('detalhes-agendamento-modal');
     const modalScope = within(modal);
-    expect(modalScope.getByRole('heading', { name: 'Massagem Relaxante com Óleos' })).toBeInTheDocument();
+    expect(
+      modalScope.getByRole('heading', { name: 'Massagem Relaxante com Óleos' }),
+    ).toBeInTheDocument();
     expect(modalScope.getByText('Tais Romagnoli')).toBeInTheDocument();
     expect(modalScope.getByText('Qui, 15 de Outubro')).toBeInTheDocument();
     expect(modalScope.getByText('14:00 - 15:00')).toBeInTheDocument();
