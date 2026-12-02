@@ -105,6 +105,26 @@ function getDataId(url: URL, body: JsonMap): string | null {
   return typeof id === 'string' || typeof id === 'number' ? String(id) : null;
 }
 
+export function logUnhandledPaymentsApiError(
+  error: unknown,
+  method: string | undefined,
+  requestUrl: string | undefined,
+) {
+  const pathname = new URL(requestUrl || '/', 'http://localhost').pathname;
+  const route = pathname.match(/^\/api\/payments\/[^/]+$/)?.[0] ? '/api/payments/:id' : pathname;
+  const details =
+    error instanceof Error
+      ? { name: error.name, message: error.message, stack: error.stack }
+      : { message: String(error) };
+
+  // Nunca registre headers de autenticação, corpo da requisição ou query string.
+  console.error('Erro interno não tratado na API de pagamentos.', {
+    method: method || 'UNKNOWN',
+    route,
+    ...details,
+  });
+}
+
 function asExpirationDate(value: unknown): Date | null {
   const timestamp = getExpirationTimeMillis(value);
   return timestamp === null ? null : new Date(timestamp);
@@ -789,6 +809,7 @@ export function createPaymentsApi(config = createConfig(), firestore = initializ
       }
       sendJson(response, 404, { error: 'Rota não encontrada.' });
     } catch (error) {
+      logUnhandledPaymentsApiError(error, request.method, request.url);
       const status =
         error instanceof Error && error.message.includes('Firebase ID token') ? 401 : 500;
       sendJson(response, status, {
