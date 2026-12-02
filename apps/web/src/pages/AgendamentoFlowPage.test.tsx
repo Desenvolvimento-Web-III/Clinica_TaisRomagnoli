@@ -272,6 +272,43 @@ describe('AgendamentoFlowPage', () => {
     expect(screen.queryByTestId('pagina-confirmacao-concluido')).not.toBeInTheDocument();
   });
 
+  it('envia ao backend o crédito selecionado para abater do sinal', async () => {
+    mockUseOptionalAuth.mockReturnValue({
+      currentUser: { uid: 'cli-1', displayName: 'Mariana Souza' },
+    });
+    vi.spyOn(agendamentosService, 'listarCreditosSinalDisponiveis').mockResolvedValue([
+      {
+        ...agendamentoSalvoMock,
+        id: 'ag-credito-disponivel',
+        status: 'cancelado',
+        classificacaoCancelamento: 'no_prazo',
+        sinalRetido: false,
+        sinalPagoConfirmado: true,
+        sinalDisponivelReagendamento: true,
+        creditoRestanteEmCentavos: 2500,
+      },
+    ]);
+    const spySolicitar = vi
+      .spyOn(agendamentosService, 'solicitarAgendamentoBackend')
+      .mockResolvedValue({ sucesso: true, dados: agendamentoSalvoMock });
+
+    await renderFlow('/agendar/massagem-relaxante');
+
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+    fireEvent.click(await screen.findByTestId('usar-credito-sinal'));
+    fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
+    fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
+
+    await waitFor(() =>
+      expect(spySolicitar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metodoPagamento: 'pix',
+          creditoAgendamentoId: 'ag-credito-disponivel',
+        }),
+      ),
+    );
+  });
+
   it('não conclui o agendamento de visitante sem salvar no backend', async () => {
     mockUseOptionalAuth.mockReturnValue(null);
     await renderFlow('/agendar/massagem-relaxante');

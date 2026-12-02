@@ -9,6 +9,9 @@ export interface PixPaymentData {
   pagamentoId: string;
   status: string;
   valorEmCentavos: number;
+  valorSinalEmCentavos?: number;
+  valorCreditoAplicadoEmCentavos?: number;
+  creditoRestanteEmCentavos?: number;
   qrCode?: string;
   qrCodeBase64?: string;
   expiraEm?: string;
