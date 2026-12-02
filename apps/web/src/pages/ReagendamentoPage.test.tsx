@@ -182,6 +182,20 @@ describe('ReagendamentoPage', () => {
     expect((motivoInput as HTMLTextAreaElement).value).toBe('Consulta médica no horário antigo');
   });
 
+  it('permite selecionar hoje quando a clínica atende e consulta os horários futuros do dia', async () => {
+    vi.setSystemTime(new Date('2026-10-21T10:00:00.000Z'));
+    await renderPage('ag-101');
+
+    const hoje = await screen.findByTestId('data-option-2026-10-21');
+    expect(hoje).toBeEnabled();
+    fireEvent.click(hoje);
+
+    expect(await screen.findByText(/Horários disponíveis para Quarta-feira/i)).toBeInTheDocument();
+    expect(mockConsultarGrade).toHaveBeenCalledWith(
+      expect.objectContaining({ data: '2026-10-21', duracaoMinutos: 60 }),
+    );
+  });
+
   it('confirma o reagendamento no backend e exibe os detalhes retornados', async () => {
     await renderPage('ag-101');
 
@@ -228,12 +242,12 @@ describe('ReagendamentoPage', () => {
     expect(screen.getByText('Lista de Agendamentos')).toBeInTheDocument();
   });
 
-  it('gera opções dinâmicas da semana seguinte excluindo as folgas da dona da clínica (domingos e terças)', async () => {
+  it('exibe o calendário mensal e desativa as folgas da clínica', async () => {
     // Definimos a data do sistema como 2026-10-20 (terça-feira)
     vi.setSystemTime(new Date('2026-10-20T10:00:00.000Z'));
     await renderPage('ag-101');
 
-    // Dias úteis seguintes gerados dinamicamente
+    // O calendário completo permite selecionar qualquer data futura com expediente.
     expect(screen.getByTestId('data-option-2026-10-21')).toBeInTheDocument(); // Quarta
     expect(screen.getByTestId('data-option-2026-10-22')).toBeInTheDocument(); // Quinta
     expect(screen.getByTestId('data-option-2026-10-23')).toBeInTheDocument(); // Sexta
@@ -241,8 +255,8 @@ describe('ReagendamentoPage', () => {
     expect(screen.getByTestId('data-option-2026-10-26')).toBeInTheDocument(); // Segunda
     expect(screen.getByTestId('data-option-2026-10-28')).toBeInTheDocument(); // Quarta
 
-    // Folgas da dona da clínica não devem aparecer na seleção rápida
-    expect(screen.queryByTestId('data-option-2026-10-25')).not.toBeInTheDocument(); // Domingo
-    expect(screen.queryByTestId('data-option-2026-10-27')).not.toBeInTheDocument(); // Terça
+    // Folgas aparecem no calendário, mas permanecem desativadas.
+    expect(screen.getByTestId('data-option-2026-10-25')).toBeDisabled(); // Domingo
+    expect(screen.getByTestId('data-option-2026-10-27')).toBeDisabled(); // Terça
   });
 });

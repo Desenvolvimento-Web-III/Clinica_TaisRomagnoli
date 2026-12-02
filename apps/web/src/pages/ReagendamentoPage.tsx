@@ -12,8 +12,136 @@ import {
   consultarHorariosDisponiveis,
 } from '@/services/horarios-service';
 import type { HorariosFuncionamento } from '@clinica/shared';
-import { gerarDiasReagendamento } from '@/features/agendamentos/utils/reagendamento-utils';
 import type { Agendamento } from '@/features/agendamentos/types/agendamento';
+
+const NOMES_MESES = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+];
+
+const DIAS_SEMANA = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+
+function formatarDataSelecionada(dataIso: string) {
+  if (!dataIso) return { diaSemanaFormatado: '', dataCurta: '' };
+  const data = new Date(`${dataIso}T12:00:00`);
+  const diaSemanaFormatado = data.toLocaleDateString('pt-BR', { weekday: 'long' });
+  return {
+    diaSemanaFormatado: diaSemanaFormatado.charAt(0).toUpperCase() + diaSemanaFormatado.slice(1),
+    dataCurta: data.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }),
+  };
+}
+
+interface SeletorDataReagendamentoProps {
+  dataSelecionada: string;
+  hojeIso: string;
+  diasAtivos: number[];
+  onSelectData: (dataIso: string) => void;
+}
+
+function SeletorDataReagendamento({
+  dataSelecionada,
+  hojeIso,
+  diasAtivos,
+  onSelectData,
+}: SeletorDataReagendamentoProps) {
+  const [ano, mes] = dataSelecionada ? dataSelecionada.split('-').map(Number) : [];
+  const [mesVisivel, setMesVisivel] = useState({
+    ano: ano || Number(hojeIso.slice(0, 4)),
+    mes: (mes || Number(hojeIso.slice(5, 7))) - 1,
+  });
+  const hojeAno = Number(hojeIso.slice(0, 4));
+  const hojeMes = Number(hojeIso.slice(5, 7)) - 1;
+  const podeVoltar =
+    mesVisivel.ano > hojeAno || (mesVisivel.ano === hojeAno && mesVisivel.mes > hojeMes);
+  const primeiroDiaSemana = new Date(mesVisivel.ano, mesVisivel.mes, 1).getDay();
+  const totalDiasMes = new Date(mesVisivel.ano, mesVisivel.mes + 1, 0).getDate();
+  const dias = Array.from({ length: primeiroDiaSemana + totalDiasMes }, (_, indice) => {
+    if (indice < primeiroDiaSemana) return null;
+    const dia = indice - primeiroDiaSemana + 1;
+    const dataIso = `${mesVisivel.ano}-${String(mesVisivel.mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+    const diaSemana = new Date(mesVisivel.ano, mesVisivel.mes, dia).getDay();
+    return {
+      dia,
+      dataIso,
+      disponivel: dataIso >= hojeIso && diasAtivos.includes(diaSemana),
+    };
+  });
+
+  const mudarMes = (direcao: -1 | 1) => {
+    setMesVisivel((atual) => {
+      const proximo = new Date(atual.ano, atual.mes + direcao, 1);
+      return { ano: proximo.getFullYear(), mes: proximo.getMonth() };
+    });
+  };
+
+  return (
+    <div className="mt-4 rounded-2xl border border-[var(--color-border-default)] p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <button
+          type="button"
+          aria-label="Mês anterior"
+          disabled={!podeVoltar}
+          onClick={() => mudarMes(-1)}
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--color-border-default)] disabled:opacity-30"
+        >
+          ‹
+        </button>
+        <h4 className="text-sm font-bold text-[var(--color-text-primary)]">
+          {NOMES_MESES[mesVisivel.mes]} de {mesVisivel.ano}
+        </h4>
+        <button
+          type="button"
+          aria-label="Próximo mês"
+          onClick={() => mudarMes(1)}
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--color-border-default)]"
+        >
+          ›
+        </button>
+      </div>
+      <div className="mb-2 grid grid-cols-7 gap-1 text-center text-xs font-bold text-[var(--color-text-secondary)]">
+        {DIAS_SEMANA.map((dia, indice) => (
+          <span key={`${dia}-${indice}`}>{dia}</span>
+        ))}
+      </div>
+      <div className="grid grid-cols-7 gap-1.5 text-center text-sm">
+        {dias.map((item, indice) =>
+          item ? (
+            <button
+              key={item.dataIso}
+              type="button"
+              data-testid={`data-option-${item.dataIso}`}
+              aria-label={`Selecionar ${item.dataIso}`}
+              aria-pressed={dataSelecionada === item.dataIso}
+              disabled={!item.disponivel}
+              onClick={() => onSelectData(item.dataIso)}
+              className={`flex h-10 items-center justify-center rounded-xl font-semibold transition-colors ${
+                !item.disponivel
+                  ? 'cursor-not-allowed bg-slate-100 text-slate-300'
+                  : dataSelecionada === item.dataIso
+                    ? 'bg-[var(--color-brand-strong)] text-white shadow-sm'
+                    : 'border border-[var(--color-border-default)] bg-white hover:bg-[var(--color-brand-soft)]'
+              }`}
+            >
+              {item.dia}
+            </button>
+          ) : (
+            <span key={`vazio-${indice}`} className="h-10" />
+          ),
+        )}
+      </div>
+    </div>
+  );
+}
 
 const configuracaoHorariosVazia: HorariosFuncionamento = {
   intervaloPadraoMinutos: 30,
@@ -65,11 +193,13 @@ function ReagendamentoPageContent({ userId }: ReagendamentoPageContentProps) {
 
   useEffect(() => {
     let ativo = true;
-    carregarAgendamentos(userId).then((resultado) => {
-      if (ativo) setAgendamentosLocais(resultado.agendamentos);
-    }).finally(() => {
-      if (ativo) setCarregandoAgendamentos(false);
-    });
+    carregarAgendamentos(userId)
+      .then((resultado) => {
+        if (ativo) setAgendamentosLocais(resultado.agendamentos);
+      })
+      .finally(() => {
+        if (ativo) setCarregandoAgendamentos(false);
+      });
     return () => {
       ativo = false;
     };
@@ -89,25 +219,32 @@ function ReagendamentoPageContent({ userId }: ReagendamentoPageContentProps) {
     };
   }, [agendamentoAtual?.profissionalId]);
 
-  const opcoesDatasDisponiveis = useMemo(() => {
-    return gerarDiasReagendamento(agendamentoAtual?.dataHoraIso, agora, 6, configuracaoHorarios);
-  }, [agendamentoAtual?.dataHoraIso, agora, configuracaoHorarios]);
-
-  const [dataSelecionada, setDataSelecionada] = useState<string>(() => {
-    const dias = gerarDiasReagendamento(
-      agendamentoAtual?.dataHoraIso,
-      agora,
-      6,
-      configuracaoHorarios,
-    );
-    return dias[0]?.isoDate || '';
-  });
-
-  const dataSelecionadaEfetiva = opcoesDatasDisponiveis.some(
-    (dia) => dia.isoDate === dataSelecionada,
-  )
-    ? dataSelecionada
-    : (opcoesDatasDisponiveis[0]?.isoDate ?? '');
+  const diasAtivos = useMemo(
+    () =>
+      configuracaoHorarios.dias
+        .filter((dia) => dia.ativo && dia.turnos.length > 0)
+        .map((dia) => dia.dia),
+    [configuracaoHorarios],
+  );
+  const primeiraDataDisponivel = useMemo(() => {
+    for (let deslocamento = 0; deslocamento < 366; deslocamento += 1) {
+      const data = new Date(`${hojeIso}T12:00:00`);
+      data.setDate(data.getDate() + deslocamento);
+      if (diasAtivos.includes(data.getDay())) {
+        const ano = data.getFullYear();
+        const mes = String(data.getMonth() + 1).padStart(2, '0');
+        const dia = String(data.getDate()).padStart(2, '0');
+        return `${ano}-${mes}-${dia}`;
+      }
+    }
+    return '';
+  }, [diasAtivos, hojeIso]);
+  const [dataSelecionada, setDataSelecionada] = useState<string>(hojeIso);
+  const dataSelecionadaEfetiva =
+    dataSelecionada >= hojeIso &&
+    diasAtivos.includes(new Date(`${dataSelecionada}T12:00:00`).getDay())
+      ? dataSelecionada
+      : primeiraDataDisponivel;
 
   const [horarioSelecionadoRaw, setHorarioSelecionado] = useState<string>('');
   const agendamentoId = agendamentoAtual?.id;
@@ -163,7 +300,11 @@ function ReagendamentoPageContent({ userId }: ReagendamentoPageContentProps) {
   const [submitting, setSubmitting] = useState<boolean>(false);
 
   if (carregandoAgendamentos) {
-    return <AppShell activeTab="agendamentos" title="Carregando agendamento"><p role="status">Consultando seus dados no Firebase…</p></AppShell>;
+    return (
+      <AppShell activeTab="agendamentos" title="Carregando agendamento">
+        <p role="status">Consultando seus dados no Firebase…</p>
+      </AppShell>
+    );
   }
 
   if (!agendamentoAtual) {
@@ -189,7 +330,7 @@ function ReagendamentoPageContent({ userId }: ReagendamentoPageContentProps) {
     );
   }
 
-  const diaObjeto = opcoesDatasDisponiveis.find((d) => d.isoDate === dataSelecionadaEfetiva);
+  const diaObjeto = formatarDataSelecionada(dataSelecionadaEfetiva);
 
   const handleConfirmarReagendamento = async () => {
     if (!agendamentoAtual || !horarioSelecionado || dataSelecionadaEfetiva < hojeIso) return;
@@ -438,43 +579,14 @@ function ReagendamentoPageContent({ userId }: ReagendamentoPageContentProps) {
                   1. Escolha a nova data
                 </h3>
                 <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                  Selecione um dos dias com horários de atendimento disponíveis:
+                  Escolha uma data a partir de hoje. Dias sem atendimento aparecem desativados:
                 </p>
-
-                <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4">
-                  {opcoesDatasDisponiveis.map((dia) => {
-                    const isSelected = dataSelecionadaEfetiva === dia.isoDate;
-                    return (
-                      <button
-                        key={dia.isoDate}
-                        type="button"
-                        disabled={!dia.isDisponivel}
-                        title={!dia.isDisponivel ? dia.motivoIndisponivel : undefined}
-                        data-testid={`data-option-${dia.isoDate}`}
-                        onClick={() => {
-                          setDataSelecionada(dia.isoDate);
-                        }}
-                        className={`flex min-h-16 flex-col items-center justify-center rounded-xl border p-2.5 text-center transition-all ${
-                          !dia.isDisponivel
-                            ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-40 line-through'
-                            : isSelected
-                              ? 'border-[var(--color-brand-strong)] bg-[var(--color-brand-soft)] text-[var(--color-brand-deep)] ring-2 ring-[var(--color-brand-strong)] font-bold'
-                              : 'border-[var(--color-border-default)] bg-white hover:border-[var(--color-brand-primary)]'
-                        }`}
-                      >
-                        <span className="text-xs font-semibold">
-                          {dia.diaSemanaFormatado.slice(0, 3)}
-                        </span>
-                        <span className="text-sm font-bold">{dia.dataCurta}</span>
-                        {!dia.isDisponivel && (
-                          <span className="mt-0.5 text-[10px] text-red-600 font-medium truncate max-w-full">
-                            {dia.motivoIndisponivel || 'Indisponível'}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SeletorDataReagendamento
+                  dataSelecionada={dataSelecionadaEfetiva}
+                  hojeIso={hojeIso}
+                  diasAtivos={diasAtivos}
+                  onSelectData={setDataSelecionada}
+                />
               </section>
 
               {/* Etapa 2: Seleção de Horário */}
