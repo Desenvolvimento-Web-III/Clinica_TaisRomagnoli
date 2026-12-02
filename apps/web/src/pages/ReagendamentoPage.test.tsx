@@ -25,6 +25,7 @@ const agendamentoTeste: Agendamento = {
   horarioFormatado: '14:00 - 15:00',
   valorTotal: 150,
   sinalPago: 45,
+  statusPagamento: 'pago',
   status: 'confirmado',
 };
 
@@ -58,7 +59,10 @@ vi.mock('@/features/auth/auth-context', () => ({
 describe('ReagendamentoPage', () => {
   beforeEach(() => {
     localStorage.clear();
-    mockCarregarAgendamentos.mockResolvedValue({ agendamentos: [agendamentoTeste], sincronizadoComBackend: true });
+    mockCarregarAgendamentos.mockResolvedValue({
+      agendamentos: [agendamentoTeste],
+      sincronizadoComBackend: true,
+    });
     mockConsultarGrade.mockResolvedValue(['10:00', '11:30', '14:00']);
     mockBuscarHorarios.mockResolvedValue({
       dias: [
@@ -119,6 +123,9 @@ describe('ReagendamentoPage', () => {
         profissionalId: 'prof-1',
         profissionalNome: 'Tais Romagnoli',
         status: 'confirmado',
+        statusPagamento: 'pago',
+        valorSinalPagoEmCentavos: 4500,
+        sinalPagoConfirmado: true,
         metodoPagamento: 'pix',
         origem: 'app_cliente',
         sinalIsento: false,
@@ -184,6 +191,7 @@ describe('ReagendamentoPage', () => {
 
     expect(await screen.findByTestId('reagendamento-sucesso-card')).toBeInTheDocument();
     expect(screen.getByText('Consulta Reagendada com Sucesso!')).toBeInTheDocument();
+    expect(screen.getByText('R$ 45,00 (Reaproveitado)')).toBeInTheDocument();
     expect(mockAlterarAgendamento).toHaveBeenCalledWith(
       expect.objectContaining({ agendamentoId: 'ag-101', novaDataHoraInicio: expect.any(String) }),
     );
