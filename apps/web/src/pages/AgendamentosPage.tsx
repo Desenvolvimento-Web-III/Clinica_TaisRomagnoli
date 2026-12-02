@@ -15,7 +15,6 @@ const tabs: ReadonlyArray<{ id: FiltroTab; label: string }> = [
   { id: 'confirmado', label: 'Confirmados' },
   { id: 'pendente', label: 'Pendentes' },
   { id: 'concluido', label: 'Concluídos' },
-  { id: 'cancelado', label: 'Cancelados' },
 ];
 
 export function AgendamentosPage() {
@@ -69,22 +68,41 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
       return;
     }
     const atualizado = res.dados;
-    setAgendamentos((current) => current.map((item) => item.id === agendamentoId
-      ? { ...item, status: 'cancelado' as const, observacao: atualizado.observacoes ?? item.observacao }
-      : item));
-    mostrarToast(atualizado.sinalRetido
-      ? 'Agendamento cancelado. O sinal foi retido conforme a regra de cancelamento.'
-      : 'Agendamento cancelado com sucesso.');
+    setAgendamentos((current) =>
+      current.map((item) =>
+        item.id === agendamentoId
+          ? {
+              ...item,
+              status: 'cancelado' as const,
+              observacao: atualizado.observacoes ?? item.observacao,
+            }
+          : item,
+      ),
+    );
+    mostrarToast(
+      atualizado.sinalRetido
+        ? 'Agendamento cancelado. O sinal foi retido conforme a regra de cancelamento.'
+        : 'Agendamento cancelado com sucesso.',
+    );
   };
 
-  const agendamentosFiltrados = agendamentos.filter(
+  const hoje = new Date();
+  const inicioHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const agendamentosVisiveis = agendamentos.filter((item) => {
+    if (item.status === 'cancelado' || item.statusPagamento === 'expirado') return false;
+    const dataAgendamento = new Date(item.dataHoraIso);
+    if (Number.isNaN(dataAgendamento.getTime())) return false;
+    dataAgendamento.setHours(0, 0, 0, 0);
+    return dataAgendamento >= inicioHoje;
+  });
+  const agendamentosFiltrados = agendamentosVisiveis.filter(
     (item) => filtroAtivo === 'todos' || item.status === filtroAtivo,
   );
 
   const contarPorStatus = (status: FiltroTab) =>
     status === 'todos'
-      ? agendamentos.length
-      : agendamentos.filter((item) => item.status === status).length;
+      ? agendamentosVisiveis.length
+      : agendamentosVisiveis.filter((item) => item.status === status).length;
 
   return (
     <AppShell
@@ -170,8 +188,17 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
           })}
         </div>
 
-        {loadError ? <p role="alert" className="mb-4 rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-bg)] p-3 text-sm text-[var(--color-error-text)]">{loadError}</p> : null}
-        {loading ? <p role="status">Carregando agendamentos…</p> : agendamentosFiltrados.length === 0 ? (
+        {loadError ? (
+          <p
+            role="alert"
+            className="mb-4 rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-bg)] p-3 text-sm text-[var(--color-error-text)]"
+          >
+            {loadError}
+          </p>
+        ) : null}
+        {loading ? (
+          <p role="status">Carregando agendamentos…</p>
+        ) : agendamentosFiltrados.length === 0 ? (
           <div
             data-testid="empty-agendamentos-state"
             className="flex min-h-64 flex-col items-center justify-center rounded-[var(--radius-xl)] border border-dashed border-[var(--color-brand-primary)] bg-[var(--color-brand-soft)] p-8 text-center"
