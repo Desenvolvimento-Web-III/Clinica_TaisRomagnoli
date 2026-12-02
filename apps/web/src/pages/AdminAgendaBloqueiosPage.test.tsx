@@ -17,6 +17,14 @@ const clients = [
   },
 ];
 
+function dataFuturaLocal(): string {
+  const data = new Date();
+  data.setDate(data.getDate() + 1);
+  const mes = String(data.getMonth() + 1).padStart(2, '0');
+  const dia = String(data.getDate()).padStart(2, '0');
+  return `${data.getFullYear()}-${mes}-${dia}`;
+}
+
 describe('AdminAgendaBloqueiosPage', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -85,11 +93,12 @@ describe('AdminAgendaBloqueiosPage', () => {
   const renderPage = () => render(<AdminAgendaBloqueiosPage />, { wrapper: MemoryRouter });
 
   it('cria um bloqueio de dia inteiro pela API administrativa', async () => {
+    const data = dataFuturaLocal();
     renderPage();
     await screen.findByRole('heading', { name: 'Bloqueios e clientes fixos' });
 
     fireEvent.change(screen.getByLabelText('Tipo de bloqueio'), { target: { value: 'unico' } });
-    fireEvent.change(screen.getByLabelText('Data'), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText('Data'), { target: { value: data } });
     fireEvent.click(screen.getByLabelText('Bloquear o dia inteiro'));
     fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'Feriado' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar bloqueio' }));
@@ -97,7 +106,7 @@ describe('AdminAgendaBloqueiosPage', () => {
     await waitFor(() => {
       expect(agendaAdminService.criarBloqueioAdmin).toHaveBeenCalledWith({
         tipo: 'unico',
-        data: '2026-12-01',
+        data,
         horaInicio: '00:00',
         horaFim: '23:59',
         diaInteiro: true,
