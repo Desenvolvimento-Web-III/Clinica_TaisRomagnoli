@@ -46,4 +46,16 @@ describe('recuperação local da tentativa de Pix', () => {
     clearPendingPixBooking(storage, 'client-1');
     expect(readPendingPixBooking(storage, 'client-1')).toBeNull();
   });
+
+  it('preserva a origem de crédito ao retomar uma reserva cujo Pix ainda não foi gerado', () => {
+    const storage = window.sessionStorage;
+    savePendingPixBooking(storage, 'client-1', {
+      ...booking,
+      creditoAgendamentoOrigemId: 'credito-1',
+    });
+
+    expect(readPendingPixBooking(storage, 'client-1')?.creditoAgendamentoOrigemId).toBe(
+      'credito-1',
+    );
+  });
 });

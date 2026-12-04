@@ -342,6 +342,7 @@ export function AgendamentoFlowPage() {
       .then(() => {
         if (!ativo) return;
         setAgendamentoAguardandoPix(booking);
+        setCreditoSelecionadoId(booking.creditoAgendamentoOrigemId ?? '');
         setStep('pagamento');
         return consultarPixMercadoPago(booking.id);
       })

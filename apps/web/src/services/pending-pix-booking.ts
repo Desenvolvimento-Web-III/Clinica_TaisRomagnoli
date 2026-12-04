@@ -15,6 +15,7 @@ type PersistedBooking = Pick<
   | 'valorTotal'
   | 'sinalPago'
   | 'status'
+  | 'creditoAgendamentoOrigemId'
 >;
 
 const STORAGE_PREFIX = 'clinica:pending-pix:';
@@ -38,6 +39,9 @@ export function savePendingPixBooking(storage: Storage, uid: string, booking: Ag
     valorTotal: booking.valorTotal,
     sinalPago: booking.sinalPago,
     status: 'pendente',
+    ...(booking.creditoAgendamentoOrigemId
+      ? { creditoAgendamentoOrigemId: booking.creditoAgendamentoOrigemId }
+      : {}),
   };
   try {
     storage.setItem(storageKey(uid), JSON.stringify(persisted));

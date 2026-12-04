@@ -1,11 +1,13 @@
 import React from 'react';
 import type { Agendamento, StatusAgendamento } from '../types/agendamento';
+import { getPendingPaymentDeadline } from '../utils/pending-payment-deadline';
 
 interface AgendamentoCardProps {
   agendamento: Agendamento;
   onCancelarClick: (agendamento: Agendamento) => void;
   onReagendarClick: (agendamento: Agendamento) => void;
   onDetalhesClick?: (agendamento: Agendamento) => void;
+  onPagarSinalClick?: (agendamento: Agendamento) => void;
 }
 
 const STATUS_CONFIG: Record<
@@ -126,10 +128,16 @@ export const AgendamentoCard: React.FC<AgendamentoCardProps> = ({
   onCancelarClick,
   onReagendarClick,
   onDetalhesClick,
+  onPagarSinalClick,
 }) => {
   const statusInfo = STATUS_CONFIG[agendamento.status];
   const podeCancelar = agendamento.status === 'confirmado' || agendamento.status === 'pendente';
   const podeReagendar = agendamento.status === 'confirmado' || agendamento.status === 'pendente';
+  const podePagarSinal =
+    Boolean(onPagarSinalClick) &&
+    agendamento.status === 'pendente' &&
+    agendamento.statusPagamento !== 'pago';
+  const prazoPagamento = getPendingPaymentDeadline(agendamento);
 
   const gerarWhatsappUrl = () => {
     const mensagem = encodeURIComponent(
@@ -302,6 +310,16 @@ export const AgendamentoCard: React.FC<AgendamentoCardProps> = ({
         </a>
 
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {podePagarSinal && (
+            <button
+              type="button"
+              data-testid={`pagar-sinal-button-${agendamento.id}`}
+              onClick={() => onPagarSinalClick?.(agendamento)}
+              className="min-h-11 rounded-xl bg-[var(--color-brand-strong)] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[var(--color-brand-deep)]"
+            >
+              Pagar sinal
+            </button>
+          )}
           {onDetalhesClick && (
             <button
               type="button"
@@ -334,6 +352,17 @@ export const AgendamentoCard: React.FC<AgendamentoCardProps> = ({
             </button>
           )}
         </div>
+        {podePagarSinal && prazoPagamento !== null && (
+          <p className="w-full text-right text-xs text-[var(--color-warning-text)]">
+            Pague até{' '}
+            {new Date(prazoPagamento).toLocaleString('pt-BR', {
+              day: '2-digit',
+              month: '2-digit',
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+          </p>
+        )}
       </div>
     </article>
   );

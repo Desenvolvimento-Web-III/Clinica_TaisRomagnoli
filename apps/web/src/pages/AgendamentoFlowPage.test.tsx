@@ -570,6 +570,53 @@ describe('AgendamentoFlowPage', () => {
     iniciarIntervalo.mockClear();
     expect(iniciarIntervalo).not.toHaveBeenCalled();
     expect(screen.getByTestId('finalizar-agendamento-btn')).toBeEnabled();
+    expect(screen.getByTestId('finalizar-agendamento-btn')).toHaveTextContent(
+      'Gerar Pix e continuar',
+    );
+  });
+
+  it('exibe o Pix existente ao retomar o pagamento pelo cartão do agendamento', async () => {
+    sessionStorage.setItem(
+      'clinica:pending-pix:cli-1',
+      JSON.stringify({
+        id: 'agendamento-com-pix',
+        servicoId: 'massagem-relaxante',
+        servicoNome: 'Massagem Relaxante',
+        servicoCategoria: 'Massagem',
+        duracaoMinutos: 60,
+        profissionalNome: 'Tais Romagnoli',
+        dataHoraIso: '2026-10-23T09:00:00.000Z',
+        dataFormatada: '23/10/2026',
+        horarioFormatado: '09:00 - 10:00',
+        valorTotal: 170,
+        sinalPago: 51,
+        status: 'pendente',
+      }),
+    );
+    vi.spyOn(mercadoPagoService, 'consultarPixMercadoPago').mockResolvedValue({
+      sucesso: true,
+      dados: {
+        agendamentoId: 'agendamento-com-pix',
+        pagamentoId: 'mp_agendamento-com-pix',
+        status: 'pendente',
+        valorEmCentavos: 5100,
+        qrCode: 'pix-existente-copia-e-cola',
+        expiraEm: '2026-10-20T10:30:00.000Z',
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/agendar/massagem-relaxante']}>
+        <Routes>
+          <Route path="/agendar/:serviceId" element={<AgendamentoFlowPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Pagamento do sinal' })).toBeInTheDocument();
+    expect(await screen.findByTestId('pix-copia-cola-container')).toHaveTextContent(
+      'pix-existente-copia-e-cola',
+    );
   });
 
   it('não conclui o agendamento de visitante sem salvar no backend', async () => {

@@ -117,6 +117,15 @@ describe('agendamentos-service', () => {
     expect(ui.creditoAplicadoAoSinal).toBe(25);
   });
 
+  it('mapeia o prazo da reserva Pix para o cartão do agendamento', () => {
+    const ui = mapBackendAgendamentoToUi({
+      ...agendamentoMock,
+      reservaExpiraEm: { toMillis: () => Date.parse('2026-12-04T15:20:00.000Z') },
+    });
+
+    expect(ui.reservaExpiraEm).toBe('2026-12-04T15:20:00.000Z');
+  });
+
   it('getFunctionsBaseUrl respeita a configuração Firebase e só usa emuladores quando configurados', () => {
     const projectId = environment.firebase?.projectId || 'demo-clinica-local';
     if (!environment.firebase?.projectId) {

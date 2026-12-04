@@ -12,6 +12,7 @@ export interface Agendamento {
   profissionalId?: string;
   profissionalNome: string;
   dataHoraIso: string;
+  reservaExpiraEm?: string;
   dataFormatada: string;
   horarioFormatado: string;
   valorTotal: number;
