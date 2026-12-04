@@ -273,6 +273,15 @@ export const AgendamentoCard: React.FC<AgendamentoCardProps> = ({
                             : 'Pendente'}
               </span>
             </div>
+            {agendamento.statusPagamento === 'pago' &&
+              (agendamento.creditoAplicadoAoSinal ?? 0) > 0 && (
+                <div className="w-full text-right text-emerald-800">
+                  <span>Crédito usado no sinal: </span>
+                  <span className="font-semibold">
+                    R$ {(agendamento.creditoAplicadoAoSinal ?? 0).toFixed(2).replace('.', ',')}
+                  </span>
+                </div>
+              )}
           </div>
         </div>
       </div>

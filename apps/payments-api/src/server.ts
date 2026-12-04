@@ -518,6 +518,8 @@ async function handleCreatePix(
         const bookingPaymentUpdate = getBookingAfterApprovedSignal(
           bookingData,
           anamneseSnapshot.data() as JsonMap | undefined,
+          undefined,
+          creditAppliedInCents,
         );
         transaction.update(creditRef, {
           creditoRestanteEmCentavos: creditRemainingInCents,
@@ -534,6 +536,7 @@ async function handleCreatePix(
           creditoAgendamentoOrigemId: creditSourceId,
           statusPagamento: 'pago',
           valorSinalPagoEmCentavos: amountInCents,
+          valorCreditoAplicadoEmCentavos: creditAppliedInCents,
           sinalPagoConfirmado: true,
           pagoEm: FieldValue.serverTimestamp(),
           reservaExpiraEm: FieldValue.delete(),
@@ -578,6 +581,7 @@ async function handleCreatePix(
     ) {
       transaction.update(bookingRef, {
         creditoAgendamentoOrigemId: FieldValue.delete(),
+        valorCreditoAplicadoEmCentavos: FieldValue.delete(),
         updatedAt: now.toISOString(),
       });
     }
@@ -1002,6 +1006,9 @@ async function reconcileProviderPayment(
           : typeof current.valorEmCentavos === 'number'
             ? current.valorEmCentavos
             : undefined,
+        typeof current.valorCreditoAplicadoEmCentavos === 'number'
+          ? current.valorCreditoAplicadoEmCentavos
+          : undefined,
       );
       transaction.update(bookingRef, {
         cobrancaSinalId: current.id,

@@ -4,6 +4,7 @@ export function getBookingAfterApprovedSignal(
   booking: JsonMap,
   anamnese: JsonMap | undefined,
   paidAmountInCents?: number,
+  creditAppliedInCents?: number,
 ): JsonMap | null {
   const paymentFields: JsonMap = {
     sinalPagoConfirmado: true,
@@ -14,6 +15,9 @@ export function getBookingAfterApprovedSignal(
   };
   if (paymentFields.valorSinalPagoEmCentavos === undefined) {
     delete paymentFields.valorSinalPagoEmCentavos;
+  }
+  if (typeof creditAppliedInCents === 'number' && creditAppliedInCents > 0) {
+    paymentFields.valorCreditoAplicadoEmCentavos = creditAppliedInCents;
   }
   if (booking.status !== 'pendente') return paymentFields;
 

@@ -69,6 +69,7 @@ export function mapBackendAgendamentoToUi(item: SharedAgendamento): UiAgendament
     valorTotal: item.valorTotalEmCentavos / 100,
     statusPagamento,
     sinalPago: (sinalPago ? (item.valorSinalPagoEmCentavos ?? item.valorSinalEmCentavos) : 0) / 100,
+    creditoAplicadoAoSinal: (sinalPago ? (item.valorCreditoAplicadoEmCentavos ?? 0) : 0) / 100,
     status: statusUi,
     imagemUrl: resolveLocalServiceImage(item.servicoId, item.servicoNome),
     observacao: item.observacoes,

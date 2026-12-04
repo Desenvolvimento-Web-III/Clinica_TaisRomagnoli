@@ -5,7 +5,11 @@ import { useOptionalAuth } from '@/features/auth/auth-context';
 import { AgendamentoCard } from '@/features/agendamentos/components/AgendamentoCard';
 import { AgendamentoDetalhesModal } from '@/features/agendamentos/components/AgendamentoDetalhesModal';
 import { CancelModal } from '@/features/agendamentos/components/CancelModal';
-import { carregarAgendamentos, cancelarAgendamentoBackend } from '@/services/agendamentos-service';
+import {
+  carregarAgendamentos,
+  cancelarAgendamentoBackend,
+  listarCreditosSinalDisponiveis,
+} from '@/services/agendamentos-service';
 import type { Agendamento, StatusAgendamento } from '@/features/agendamentos/types/agendamento';
 
 type FiltroTab = 'todos' | StatusAgendamento;
@@ -31,6 +35,7 @@ interface AgendamentosPageContentProps {
 function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
   const navigate = useNavigate();
   const [agendamentos, setAgendamentos] = useState<Agendamento[]>([]);
+  const [creditoDisponivelEmCentavos, setCreditoDisponivelEmCentavos] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filtroAtivo, setFiltroAtivo] = useState<FiltroTab>('todos');
@@ -51,6 +56,22 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
       .finally(() => {
         if (ativo) setLoading(false);
       });
+    if (userId) {
+      listarCreditosSinalDisponiveis(userId)
+        .then((creditos) => {
+          if (!ativo) return;
+          const saldo = creditos.reduce(
+            (total, credito) =>
+              total +
+              Number(credito.creditoRestanteEmCentavos ?? credito.valorSinalEmCentavos ?? 0),
+            0,
+          );
+          setCreditoDisponivelEmCentavos(saldo);
+        })
+        .catch(() => {
+          if (ativo) setCreditoDisponivelEmCentavos(0);
+        });
+    }
     return () => {
       ativo = false;
     };
@@ -142,6 +163,22 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
       )}
 
       <section aria-labelledby="appointment-filter-title">
+        {creditoDisponivelEmCentavos > 0 && (
+          <div
+            data-testid="credito-disponivel-resumo"
+            className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900"
+          >
+            <div>
+              <p className="text-sm font-semibold">Crédito disponível para o próximo sinal</p>
+              <p className="text-xs text-emerald-800">Você pode usar esse saldo ao agendar.</p>
+            </div>
+            <strong className="text-base">
+              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+                creditoDisponivelEmCentavos / 100,
+              )}
+            </strong>
+          </div>
+        )}
         <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 id="appointment-filter-title" className="text-lg/7 font-semibold">

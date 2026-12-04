@@ -366,6 +366,9 @@ describe('AgendamentoFlowPage', () => {
 
     fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
     fireEvent.click(await screen.findByTestId('usar-credito-sinal'));
+    expect(screen.getByText('Sinal de reserva (30%)')).toBeInTheDocument();
+    expect(screen.getByTestId('resumo-credito-sinal')).toHaveTextContent('R$ 25,00');
+    expect(screen.getByTestId('valor-sinal-apos-credito')).toHaveTextContent('R$ 26,00');
     fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
     fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
 
