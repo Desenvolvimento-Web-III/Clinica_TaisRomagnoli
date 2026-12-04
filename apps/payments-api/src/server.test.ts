@@ -1,5 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { logUnhandledPaymentsApiError } from './server.js';
+import { getCreditSourceFieldUpdate, logUnhandledPaymentsApiError } from './server.js';
+
+describe('payment credit source field updates', () => {
+  it('omits delete sentinels when creating a payment without applied credit', () => {
+    expect(getCreditSourceFieldUpdate(0, null, false)).toEqual({});
+  });
+
+  it('removes an old credit source only when merging an existing payment', () => {
+    expect(getCreditSourceFieldUpdate(0, null, true)).toHaveProperty('creditoAgendamentoOrigemId');
+  });
+
+  it('stores the source appointment when credit was applied', () => {
+    expect(getCreditSourceFieldUpdate(150, 'booking-source', false)).toEqual({
+      creditoAgendamentoOrigemId: 'booking-source',
+    });
+  });
+});
 
 describe('payments API error logging', () => {
   afterEach(() => vi.restoreAllMocks());

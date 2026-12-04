@@ -37,6 +37,17 @@ import {
 
 type JsonMap = Record<string, unknown>;
 
+export function getCreditSourceFieldUpdate(
+  creditAppliedInCents: number,
+  creditSourceId: string | null,
+  existingPayment: boolean,
+): JsonMap {
+  if (creditAppliedInCents > 0 && creditSourceId) {
+    return { creditoAgendamentoOrigemId: creditSourceId };
+  }
+  return existingPayment ? { creditoAgendamentoOrigemId: FieldValue.delete() } : {};
+}
+
 interface ApiConfig {
   accessToken: string;
   webhookSecret: string;
@@ -446,8 +457,7 @@ async function handleCreatePix(
       valorEmCentavos: amountToCollectInCents,
       valorCreditoAplicadoEmCentavos: creditAppliedInCents,
       creditoRestanteEmCentavos: creditRemainingInCents,
-      ...(creditAppliedInCents ? { creditoAgendamentoOrigemId: creditSourceId } : {}),
-      ...(creditAppliedInCents ? {} : { creditoAgendamentoOrigemId: FieldValue.delete() }),
+      ...getCreditSourceFieldUpdate(creditAppliedInCents, creditSourceId, existing.exists),
       moeda: 'BRL',
       idempotencyKey,
       criadoEm: FieldValue.serverTimestamp(),
