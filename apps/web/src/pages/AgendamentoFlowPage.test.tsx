@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, Link } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   CONFIGURACAO_HORARIOS_PADRAO,
@@ -155,7 +155,17 @@ describe('AgendamentoFlowPage', () => {
         <Routes>
           <Route path="/agendar/:serviceId" element={<AgendamentoFlowPage />} />
           <Route path="/agendar" element={<AgendamentoFlowPage />} />
-          <Route path="/servicos" element={<div>Página de Serviços</div>} />
+          <Route
+            path="/servicos"
+            element={
+              <div>
+                Página de Serviços
+                <Link data-testid="catalog-service-link" to="/agendar/massagem-relaxante">
+                  Escolher Massagem Relaxante
+                </Link>
+              </div>
+            }
+          />
           <Route path="/agendamentos" element={<div>Página de Meus Agendamentos</div>} />
           <Route path="/anamnese" element={<div>Página de Anamnese</div>} />
         </Routes>
@@ -270,6 +280,28 @@ describe('AgendamentoFlowPage', () => {
       ),
     );
     expect(screen.queryByTestId('pagina-confirmacao-concluido')).not.toBeInTheDocument();
+  });
+
+  it('permite escolher outro horário sem retomar automaticamente o Pix anterior', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(agendamentosService, 'solicitarAgendamentoBackend').mockResolvedValue({
+      sucesso: true,
+      dados: agendamentoSalvoMock,
+    });
+
+    await renderFlow('/agendar/massagem-relaxante');
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+    fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
+    fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
+    expect(await screen.findByTestId('pix-copia-cola-container')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('voltar-servicos-pagamento-btn'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('horário original'));
+    fireEvent.click(await screen.findByTestId('catalog-service-link'));
+
+    expect(await screen.findByText('Calendário')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Pagamento do sinal' })).not.toBeInTheDocument();
+    expect(sessionStorage.getItem('clinica:pending-pix:cli-1')).not.toBeNull();
   });
 
   it('envia ao backend o crédito selecionado para abater do sinal', async () => {

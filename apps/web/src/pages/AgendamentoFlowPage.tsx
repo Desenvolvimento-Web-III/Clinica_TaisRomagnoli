@@ -24,8 +24,10 @@ import { obterFichaAnamneseApi } from '@/services/anamnese-service';
 import { PixQrCode } from '@/features/agendamentos/components/PixQrCode';
 import {
   clearPendingPixBooking,
+  consumePendingPixBookingRestoreSkip,
   readPendingPixBooking,
   savePendingPixBooking,
+  skipPendingPixBookingRestoreOnce,
 } from '@/services/pending-pix-booking';
 import {
   consultarPixMercadoPago,
@@ -299,6 +301,7 @@ export function AgendamentoFlowPage() {
   useEffect(() => {
     const uid = currentUserId;
     if (!uid) return;
+    if (consumePendingPixBookingRestoreSkip(sessionStorage, uid)) return;
     const booking = readPendingPixBooking(sessionStorage, uid);
     if (!booking) return;
     let ativo = true;
@@ -423,6 +426,21 @@ export function AgendamentoFlowPage() {
     } finally {
       setCriandoPagamento(false);
     }
+  };
+
+  const voltarParaServicos = () => {
+    if (currentUserId && agendamentoAguardandoPix) {
+      const pixAindaAtivo =
+        Boolean(pixPayment?.qrCode) &&
+        !['pago', 'cancelado', 'recusado', 'expirado'].includes(pixPayment?.status ?? '');
+      const mensagem = pixAindaAtivo
+        ? 'A reserva anterior continuará ativa por até 30 minutos. O Pix atual também continuará válido; se você pagá-lo, confirmará o horário original. Deseja escolher outro horário?'
+        : 'A reserva anterior continuará ativa por até 30 minutos antes de liberar o horário. Deseja escolher outro horário?';
+
+      if (!window.confirm(mensagem)) return;
+      skipPendingPixBookingRestoreOnce(sessionStorage, currentUserId);
+    }
+    navigate('/servicos');
   };
 
   if (firestoreServices === null || (!configuracaoHorariosCarregada && !erroDisponibilidade)) {
@@ -660,7 +678,7 @@ export function AgendamentoFlowPage() {
           <button
             type="button"
             data-testid="voltar-servicos-pagamento-btn"
-            onClick={() => navigate('/servicos')}
+            onClick={voltarParaServicos}
             className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl border border-[#DDD6FE] bg-[var(--color-brand-soft)] px-6 py-3.5 text-sm font-bold text-[var(--color-brand-deep)]"
           >
             Voltar para serviços
