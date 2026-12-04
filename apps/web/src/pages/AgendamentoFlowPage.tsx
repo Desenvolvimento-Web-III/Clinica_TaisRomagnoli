@@ -24,10 +24,8 @@ import { obterFichaAnamneseApi } from '@/services/anamnese-service';
 import { PixQrCode } from '@/features/agendamentos/components/PixQrCode';
 import {
   clearPendingPixBooking,
-  consumePendingPixBookingRestoreSkip,
   readPendingPixBooking,
   savePendingPixBooking,
-  skipPendingPixBookingRestoreOnce,
 } from '@/services/pending-pix-booking';
 import {
   consultarPixMercadoPago,
@@ -131,6 +129,7 @@ export function AgendamentoFlowPage() {
     previousServiceIdRef.current = selectedServiceId;
     setStep('calendario');
     setHorarioSelecionado('');
+    setCreditoSelecionadoId('');
     setAgendamentoAguardandoPix(null);
     setPixPayment(null);
     setErroPagamento(null);
@@ -323,12 +322,15 @@ export function AgendamentoFlowPage() {
   useEffect(() => {
     const uid = currentUserId;
     if (!uid) return;
-    if (consumePendingPixBookingRestoreSkip(sessionStorage, uid)) return;
     const booking = readPendingPixBooking(sessionStorage, uid);
     if (!booking) return;
     // Uma reserva Pix só pode ser retomada no fluxo do serviço que a criou.
     // O registro permanece salvo até expirar, mas não deve sequestrar outro agendamento.
-    if (selectedServiceId && booking.servicoId !== selectedServiceId) return;
+    if (selectedServiceId && booking.servicoId !== selectedServiceId) {
+      // A escolha de outro serviço abandona a retomada automática da reserva antiga.
+      clearPendingPixBooking(sessionStorage, uid);
+      return;
+    }
     let ativo = true;
     void Promise.resolve()
       .then(() => {
@@ -481,7 +483,9 @@ export function AgendamentoFlowPage() {
         : 'A reserva anterior continuará ativa por até 30 minutos antes de liberar o horário. Deseja escolher outro horário?';
 
       if (!window.confirm(mensagem)) return;
-      skipPendingPixBookingRestoreOnce(sessionStorage, currentUserId);
+      // Keep the server reservation and its Pix active, but stop auto-restoring
+      // this screen after the client chooses to start another appointment.
+      clearPendingPixBooking(sessionStorage, currentUserId);
     }
     navigate('/servicos');
   };

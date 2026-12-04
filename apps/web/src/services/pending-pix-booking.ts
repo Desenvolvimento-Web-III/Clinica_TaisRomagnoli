@@ -18,34 +18,9 @@ type PersistedBooking = Pick<
 >;
 
 const STORAGE_PREFIX = 'clinica:pending-pix:';
-const SKIP_RESTORE_PREFIX = 'clinica:skip-pending-pix-restore:';
 
 function storageKey(uid: string) {
   return `${STORAGE_PREFIX}${uid}`;
-}
-
-function skipRestoreKey(uid: string) {
-  return `${SKIP_RESTORE_PREFIX}${uid}`;
-}
-
-/** Marca que a próxima entrada no agendamento deve abrir o calendário, sem retomar o Pix atual. */
-export function skipPendingPixBookingRestoreOnce(storage: Storage, uid: string): void {
-  try {
-    storage.setItem(skipRestoreKey(uid), 'true');
-  } catch {
-    // A navegação continua funcional mesmo se o storage estiver indisponível.
-  }
-}
-
-/** Consome a escolha de iniciar outro horário, válida somente para a próxima entrada no fluxo. */
-export function consumePendingPixBookingRestoreSkip(storage: Storage, uid: string): boolean {
-  try {
-    const shouldSkip = storage.getItem(skipRestoreKey(uid)) === 'true';
-    if (shouldSkip) storage.removeItem(skipRestoreKey(uid));
-    return shouldSkip;
-  } catch {
-    return false;
-  }
 }
 
 export function savePendingPixBooking(storage: Storage, uid: string, booking: Agendamento): void {
