@@ -31,6 +31,7 @@ export async function verificarCpfPerfilParaPix(): Promise<boolean> {
 
 export async function solicitarPixMercadoPago(
   agendamentoId: string,
+  creditoAgendamentoId: string | null = null,
 ): Promise<{ sucesso: boolean; dados?: PixPaymentData; erro?: string; codigoErro?: string }> {
   if (!environment.paymentsApiUrl) {
     return { sucesso: false, erro: 'A API de pagamentos não está configurada neste ambiente.' };
@@ -42,7 +43,7 @@ export async function solicitarPixMercadoPago(
     const response = await fetch(`${environment.paymentsApiUrl}/api/payments/pix`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ agendamentoId }),
+      body: JSON.stringify({ agendamentoId, creditoAgendamentoId }),
     });
     const body = (await response.json()) as {
       dados?: PixPaymentData;

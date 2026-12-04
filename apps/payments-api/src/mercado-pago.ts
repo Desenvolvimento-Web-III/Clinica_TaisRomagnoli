@@ -154,6 +154,33 @@ export async function getMercadoPagoPayment(
   return (await response.json()) as MercadoPagoPixResponse;
 }
 
+export async function cancelMercadoPagoPayment(
+  paymentId: string,
+  accessToken: string,
+  fetcher: typeof fetch = fetch,
+): Promise<MercadoPagoPixResponse> {
+  const response = await fetcher(
+    `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`,
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ status: 'cancelled' }),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Mercado Pago não confirmou o cancelamento do Pix (HTTP ${response.status}).`);
+  }
+
+  const payment = (await response.json()) as MercadoPagoPixResponse;
+  if (!['cancelled', 'canceled'].includes(payment.status)) {
+    throw new Error('Mercado Pago não confirmou que o Pix anterior foi cancelado.');
+  }
+  return payment;
+}
+
 export function verifyMercadoPagoWebhookSignature(input: {
   signature: string | undefined;
   requestId: string | undefined;

@@ -16,6 +16,7 @@ import {
   type Firestore,
 } from 'firebase-admin/firestore';
 import {
+  cancelMercadoPagoPayment,
   createMercadoPagoPixPayment,
   getMercadoPagoPayment,
   mapMercadoPagoStatus,
@@ -181,8 +182,21 @@ async function handleCreatePix(
     return;
   }
   const paymentRef = firestore.collection('pagamentos').doc(`mp_${bookingId}`);
-  const creditSourceId =
-    typeof booking.creditoAgendamentoOrigemId === 'string'
+  const hasCreditChoice = Object.prototype.hasOwnProperty.call(payload, 'creditoAgendamentoId');
+  const requestedCreditId = payload.creditoAgendamentoId;
+  if (
+    hasCreditChoice &&
+    requestedCreditId !== null &&
+    (typeof requestedCreditId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(requestedCreditId))
+  ) {
+    sendJson(response, 400, { error: 'Identificador de crédito inválido.' });
+    return;
+  }
+  const creditSourceId = hasCreditChoice
+    ? typeof requestedCreditId === 'string'
+      ? requestedCreditId
+      : null
+    : typeof booking.creditoAgendamentoOrigemId === 'string'
       ? booking.creditoAgendamentoOrigemId
       : null;
   const creditRef = creditSourceId
@@ -270,8 +284,145 @@ async function handleCreatePix(
   }
 
   const now = new Date();
-  const existingPaymentSnapshot = await paymentRef.get();
-  const existingPaymentData = existingPaymentSnapshot.data() as JsonMap | undefined;
+  let existingPaymentSnapshot = await paymentRef.get();
+  let existingPaymentData = existingPaymentSnapshot.data() as JsonMap | undefined;
+  const existingActiveCharge = existingPaymentData?.dadosCobranca as JsonMap | undefined;
+  const existingCreditSourceId =
+    typeof existingPaymentData?.creditoAgendamentoOrigemId === 'string'
+      ? existingPaymentData.creditoAgendamentoOrigemId
+      : null;
+  const requestedCreditDiffers = existingCreditSourceId !== creditSourceId;
+  const hasActivePix = Boolean(
+    existingPaymentData &&
+    existingActiveCharge?.codigoPixCopiaECola &&
+    !['pago', 'recusado', 'cancelado', 'expirado'].includes(String(existingPaymentData.status)),
+  );
+
+  if (hasActivePix && requestedCreditDiffers && existingPaymentData) {
+    const mercadoPagoPaymentId = existingPaymentData.mercadoPagoPaymentId;
+    if (typeof mercadoPagoPaymentId !== 'string' || !mercadoPagoPaymentId) {
+      sendJson(response, 409, {
+        error: 'Não foi possível confirmar o Pix anterior para cancelá-lo. Tente novamente.',
+        code: 'pix_anterior_sem_id_provedor',
+      });
+      return;
+    }
+
+    let cancellation: MercadoPagoPixResponse;
+    try {
+      cancellation = await cancelMercadoPagoPayment(mercadoPagoPaymentId, config.accessToken);
+    } catch {
+      try {
+        cancellation = await getMercadoPagoPayment(mercadoPagoPaymentId, config.accessToken);
+      } catch {
+        sendJson(response, 409, {
+          error:
+            'Não foi possível confirmar o cancelamento do Pix anterior. Ele pode continuar válido; tente novamente.',
+          code: 'pix_anterior_cancelamento_nao_confirmado',
+        });
+        return;
+      }
+      if (cancellation.status === 'approved') {
+        await reconcileProviderPayment(firestore, cancellation);
+        const paidPaymentSnapshot = await paymentRef.get();
+        const paidPayment = paidPaymentSnapshot.data() as JsonMap | undefined;
+        if (paidPayment?.status === 'pago') {
+          sendJson(response, 200, {
+            dados: {
+              agendamentoId: bookingId,
+              pagamentoId: paidPayment.id,
+              status: 'pago',
+              valorEmCentavos: paidPayment.valorEmCentavos,
+              valorSinalEmCentavos: paidPayment.valorSinalEmCentavos,
+              valorCreditoAplicadoEmCentavos: paidPayment.valorCreditoAplicadoEmCentavos,
+              creditoRestanteEmCentavos: paidPayment.creditoRestanteEmCentavos,
+            },
+          });
+          return;
+        }
+      }
+      if (!['cancelled', 'canceled', 'expired', 'rejected'].includes(cancellation.status)) {
+        sendJson(response, 409, {
+          error:
+            'O Pix anterior ainda está válido. Use o código atual ou aguarde a confirmação do cancelamento antes de trocar o crédito.',
+          code: 'pix_anterior_ainda_ativo',
+        });
+        return;
+      }
+    }
+
+    const cancellationConfirmedAt = new Date();
+    const replacementExpiration = new Date(
+      cancellationConfirmedAt.getTime() + TEMPO_RESERVA_PIX_MINUTOS * 60_000,
+    );
+    const oldCreditId = existingCreditSourceId;
+    const oldCreditRef = oldCreditId ? firestore.collection('agendamentos').doc(oldCreditId) : null;
+
+    await firestore.runTransaction(async (transaction) => {
+      const currentPaymentSnapshot = await transaction.get(paymentRef);
+      const bookingSnapshot = await transaction.get(bookingRef);
+      const oldCreditSnapshot = oldCreditRef ? await transaction.get(oldCreditRef) : null;
+      if (!currentPaymentSnapshot.exists || !bookingSnapshot.exists) {
+        throw new Error('A cobrança ou a reserva mudou durante a troca de crédito.');
+      }
+      const currentPayment = currentPaymentSnapshot.data() as JsonMap;
+      if (
+        currentPayment.status === 'pago' ||
+        String(currentPayment.mercadoPagoPaymentId) !== mercadoPagoPaymentId
+      ) {
+        throw new Error('O pagamento mudou durante a troca de crédito.');
+      }
+      const previousAttempts = Array.isArray(currentPayment.tentativasMercadoPago)
+        ? currentPayment.tentativasMercadoPago
+        : [];
+      transaction.update(paymentRef, {
+        status: 'cancelado',
+        statusCriacao: 'cancelado',
+        mercadoPago: {
+          ...((currentPayment.mercadoPago || {}) as JsonMap),
+          mpStatus: cancellation.status,
+        },
+        tentativasMercadoPago: [
+          ...previousAttempts,
+          {
+            pagamentoId: mercadoPagoPaymentId,
+            status: cancellation.status,
+            canceladoEm: cancellationConfirmedAt.toISOString(),
+          },
+        ],
+        dadosCobranca: FieldValue.delete(),
+        qrCode: FieldValue.delete(),
+        qrCodeBase64: FieldValue.delete(),
+        ticketUrl: FieldValue.delete(),
+        expiraEm: replacementExpiration.toISOString(),
+        expiraEmIso: replacementExpiration.toISOString(),
+        atualizadoEm: FieldValue.serverTimestamp(),
+        updatedAt: cancellationConfirmedAt.toISOString(),
+      });
+
+      if (
+        oldCreditRef &&
+        oldCreditSnapshot?.exists &&
+        (oldCreditSnapshot.data() as JsonMap).creditoReservadoParaAgendamentoId === bookingId
+      ) {
+        transaction.update(oldCreditRef, {
+          creditoReservadoParaAgendamentoId: FieldValue.delete(),
+          creditoReservadoEmCentavos: FieldValue.delete(),
+          creditoReservadoAte: FieldValue.delete(),
+          atualizadoEm: FieldValue.serverTimestamp(),
+        });
+      }
+      transaction.update(bookingRef, {
+        creditoAgendamentoOrigemId: FieldValue.delete(),
+        reservaExpiraEm: Timestamp.fromDate(replacementExpiration),
+        updatedAt: cancellationConfirmedAt.toISOString(),
+      });
+    });
+
+    existingPaymentSnapshot = await paymentRef.get();
+    existingPaymentData = existingPaymentSnapshot.data() as JsonMap | undefined;
+  }
+
   let expiresAt = asExpirationDate(
     existingPaymentData?.expiraEmIso ?? existingPaymentData?.expiraEm,
   );
@@ -297,6 +448,7 @@ async function handleCreatePix(
   await firestore.runTransaction(async (transaction) => {
     const existing = await transaction.get(paymentRef);
     const creditSnapshot = creditRef ? await transaction.get(creditRef) : null;
+    const bookingForPayment = await transaction.get(bookingRef);
     if (existing.exists) {
       existingPayment = existing.data() as JsonMap;
       const existingData = existingPayment as JsonMap;
@@ -355,15 +507,14 @@ async function handleCreatePix(
       creditRemainingInCents = available - creditAppliedInCents;
       coveredByCredit = amountToCollectInCents === 0;
       if (coveredByCredit) {
-        const bookingSnapshot = await transaction.get(bookingRef);
         const anamneseSnapshot = await transaction.get(
           firestore.collection('anamneses').doc(String(booking.clienteId)),
         );
-        if (!bookingSnapshot.exists) {
+        if (!bookingForPayment.exists) {
           creditConflict = true;
           return;
         }
-        const bookingData = bookingSnapshot.data() as JsonMap;
+        const bookingData = bookingForPayment.data() as JsonMap;
         const bookingPaymentUpdate = getBookingAfterApprovedSignal(
           bookingData,
           anamneseSnapshot.data() as JsonMap | undefined,
@@ -380,6 +531,7 @@ async function handleCreatePix(
         });
         transaction.update(bookingRef, {
           cobrancaSinalId: paymentRef.id,
+          creditoAgendamentoOrigemId: creditSourceId,
           statusPagamento: 'pago',
           valorSinalPagoEmCentavos: amountInCents,
           sinalPagoConfirmado: true,
@@ -400,6 +552,9 @@ async function handleCreatePix(
           valorCreditoAplicadoEmCentavos: creditAppliedInCents,
           creditoRestanteEmCentavos: creditRemainingInCents,
           creditoAgendamentoOrigemId: creditSourceId,
+          tentativasMercadoPago: Array.isArray(existing.data()?.tentativasMercadoPago)
+            ? existing.data()?.tentativasMercadoPago
+            : [],
           moeda: 'BRL',
           criadoEm: FieldValue.serverTimestamp(),
           pagoEm: FieldValue.serverTimestamp(),
@@ -412,6 +567,18 @@ async function handleCreatePix(
         creditoReservadoEmCentavos: creditAppliedInCents,
         creditoReservadoAte: expiresAt.toISOString(),
         atualizadoEm: FieldValue.serverTimestamp(),
+      });
+      transaction.update(bookingRef, {
+        creditoAgendamentoOrigemId: creditSourceId,
+        updatedAt: now.toISOString(),
+      });
+    } else if (
+      typeof bookingForPayment.data()?.creditoAgendamentoOrigemId === 'string' ||
+      creditSourceId !== null
+    ) {
+      transaction.update(bookingRef, {
+        creditoAgendamentoOrigemId: FieldValue.delete(),
+        updatedAt: now.toISOString(),
       });
     }
 
