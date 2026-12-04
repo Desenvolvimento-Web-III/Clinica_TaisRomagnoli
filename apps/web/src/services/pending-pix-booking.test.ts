@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Agendamento } from '@/features/agendamentos/types/agendamento';
 import {
   clearPendingPixBooking,
+  consumePendingPixBookingRestoreSkip,
   readPendingPixBooking,
   savePendingPixBooking,
+  skipPendingPixBookingRestoreOnce,
 } from './pending-pix-booking';
 
 const booking: Agendamento = {
@@ -45,5 +47,15 @@ describe('recuperação local da tentativa de Pix', () => {
     savePendingPixBooking(storage, 'client-1', booking);
     clearPendingPixBooking(storage, 'client-1');
     expect(readPendingPixBooking(storage, 'client-1')).toBeNull();
+  });
+
+  it('pula a retomada do Pix apenas na próxima entrada após escolher outro horário', () => {
+    const storage = window.sessionStorage;
+    savePendingPixBooking(storage, 'client-1', booking);
+    skipPendingPixBookingRestoreOnce(storage, 'client-1');
+
+    expect(consumePendingPixBookingRestoreSkip(storage, 'client-1')).toBe(true);
+    expect(consumePendingPixBookingRestoreSkip(storage, 'client-1')).toBe(false);
+    expect(readPendingPixBooking(storage, 'client-1')).toMatchObject({ id: booking.id });
   });
 });
