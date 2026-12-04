@@ -9,6 +9,7 @@
 5. A API grava a cobrança seguindo o schema compartilhado em `/pagamentos` e devolve o código Pix copia e cola e o vencimento; a interface mostra o código para copiar, sem renderizar a imagem do QR Code.
 6. O Mercado Pago notifica `POST /api/webhooks/mercadopago`. A API valida `x-signature`, consulta o pagamento diretamente no Mercado Pago e compara ID, valor e moeda antes de atualizar os documentos.
 7. A reserva só fica `confirmado` quando o sinal foi aprovado e não existe liberação médica pendente. Com liberação pendente, o sinal é registrado, mas a decisão administrativa continua necessária.
+8. Quando o agendamento transita de `pendente` para `confirmado` após a aprovação do Pix, a API dispara automaticamente (se `WHATSAPP_WEBHOOK_URL` estiver configurada) uma notificação de confirmação para o WhatsApp do cliente (respeitando `preferenciasContato.whatsapp` no perfil) e para o WhatsApp da administradora (`configuracoes/geral.whatsapp`).
 
 O código copia e cola emitido é uma cobrança Pix dinâmica e individual para aquele agendamento. Não é a chave Pix aleatória permanente da clínica: o Mercado Pago gera o código da cobrança, e o valor é direcionado à conta vinculada ao Access Token configurado na API. Para creditar a conta Mercado Pago da clínica no CNPJ, use o Access Token dessa própria conta. O perfil do cliente armazena o CPF validado e a tela de agendamento não pede esse dado. Nesta entrega, o pagamento está limitado a Pix; cartão e boleto não são apresentados como opções ativas.
 
@@ -26,6 +27,8 @@ Configure no recurso Coolify que executa o Dockerfile na raiz do repositório:
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | JSON da conta de serviço do Firebase Admin, em uma única variável. Nunca colocar no Git ou no frontend.  |
 | `PAYMENTS_API_ALLOWED_ORIGINS`  | Origens exatas separadas por vírgula, por exemplo `https://clinica.kndevs.tech,http://localhost:5173`.   |
 | `PORT`                          | Porta interna da API. Use `8081` no Coolify.                                                             |
+| `WHATSAPP_WEBHOOK_URL`          | (Opcional) URL HTTPS do webhook genérico (n8n, Make ou gateway) para envio automático de WhatsApp.       |
+| `WHATSAPP_WEBHOOK_SECRET`       | (Opcional) Segredo enviado no cabeçalho `X-Webhook-Secret` ao acionar `WHATSAPP_WEBHOOK_URL`.            |
 
 Cole em `FIREBASE_SERVICE_ACCOUNT_JSON` o JSON válido original da conta de serviço. Preserve os `\n` escapados dentro do valor `private_key`; não os substitua por quebras de linha reais.
 
