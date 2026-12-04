@@ -362,7 +362,9 @@ export function AgendamentoFlowPage() {
 
   useEffect(() => {
     const bookingId = agendamentoAguardandoPix?.id;
-    if (!bookingId || step !== 'pagamento' || pixPayment?.status === 'pago') return;
+    // Só consultar periodicamente depois de existir uma cobrança retornada pela API.
+    // Uma reserva retomada sem pagamento ainda não tem documento e o GET responde 404.
+    if (!bookingId || step !== 'pagamento' || !pixPayment || pixPayment.status === 'pago') return;
     let ativo = true;
     const timer = window.setInterval(() => {
       void consultarPixMercadoPago(bookingId).then((result) => {
@@ -385,13 +387,7 @@ export function AgendamentoFlowPage() {
       ativo = false;
       window.clearInterval(timer);
     };
-  }, [
-    agendamentoAguardandoPix?.id,
-    currentUser?.uid,
-    pixPayment?.status,
-    step,
-    concluirAgendamentoPix,
-  ]);
+  }, [agendamentoAguardandoPix?.id, currentUser?.uid, pixPayment, step, concluirAgendamentoPix]);
 
   const handleFinalizarPix = async () => {
     if (criandoPagamento) return;
