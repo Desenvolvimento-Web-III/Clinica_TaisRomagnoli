@@ -121,6 +121,11 @@ export interface GerarHorariosDisponiveisParams {
   horariosFixos?: HorarioFixoCliente[];
   clienteIdSolicitante?: string;
   dataReferencia?: Date | string;
+  /**
+   * Offset de fuso horário da clínica (ex.: '-03:00' para America/Sao_Paulo ou 'Z' para UTC).
+   * Permite comparar corretamente horários locais da grade com timestamps UTC salvos no Firestore.
+   */
+  fusoHorarioOffset?: string;
 }
 
 /**
@@ -145,6 +150,7 @@ export function gerarHorariosDisponiveis(params: GerarHorariosDisponiveisParams)
     horariosFixos = [],
     clienteIdSolicitante,
     dataReferencia,
+    fusoHorarioOffset = 'Z',
   } = params;
 
   if (duracaoMinutos <= 0) {
@@ -198,8 +204,18 @@ export function gerarHorariosDisponiveis(params: GerarHorariosDisponiveisParams)
         continue;
       }
 
-      const dataHoraInicioIso = `${data}T${horaInicioStr}:00.000Z`;
-      const dataHoraFimIso = `${data}T${horaFimStr}:00.000Z`;
+      const slotLocalInicioIso =
+        fusoHorarioOffset === 'Z'
+          ? `${data}T${horaInicioStr}:00.000Z`
+          : `${data}T${horaInicioStr}:00${fusoHorarioOffset}`;
+      const slotLocalFimIso =
+        fusoHorarioOffset === 'Z'
+          ? `${data}T${horaFimStr}:00.000Z`
+          : `${data}T${horaFimStr}:00${fusoHorarioOffset}`;
+      const dataHoraInicioIso =
+        fusoHorarioOffset === 'Z' ? slotLocalInicioIso : new Date(slotLocalInicioIso).toISOString();
+      const dataHoraFimIso =
+        fusoHorarioOffset === 'Z' ? slotLocalFimIso : new Date(slotLocalFimIso).toISOString();
 
       // 2. Checa colisão com agendamentos existentes respeitando o intervalo de 30 min de organização
       const colideAgendamento = agendamentosValidos.some((existente) =>
@@ -222,8 +238,8 @@ export function gerarHorariosDisponiveis(params: GerarHorariosDisponiveisParams)
 
       // 3. Checa colisão com bloqueios de agenda e horários fixos de clientes
       const checagemBloqueios = verificarConflitoBloqueioOuHorarioFixo({
-        dataHoraInicioIso,
-        dataHoraFimIso,
+        dataHoraInicioIso: slotLocalInicioIso,
+        dataHoraFimIso: slotLocalFimIso,
         clienteIdSolicitante,
         bloqueios,
         horariosFixos,
@@ -261,6 +277,10 @@ export const consultarHorariosDisponiveisInputSchema = z
     profissionalId: z.string().optional().default('prof-tais-romagnoli'),
     passoMinutos: z.coerce.number().int().min(15).max(120).optional().default(30),
     agendamentoIdIgnorado: z.string().min(1).optional(),
+    fusoHorarioOffset: z
+      .string()
+      .regex(/^(Z|[+-]\d{2}:\d{2})$/, 'Offset de fuso horário inválido (use Z ou ±HH:mm).')
+      .optional(),
   })
   .refine((data) => data.duracaoMinutos !== undefined || data.servicoId !== undefined, {
     message:

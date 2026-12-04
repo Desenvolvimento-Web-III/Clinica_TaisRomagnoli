@@ -53,6 +53,13 @@ export interface Agendamento {
   tipoCancelamento?: ClassificacaoCancelamento;
   sinalDisponivelReagendamento?: boolean;
   antecedenciaCancelamentoHoras?: number;
+  creditoAgendamentoOrigemId?: string;
+  sinalTransferidoParaAgendamentoId?: string;
+  sinalTransferidoEm?: string;
+  creditoRestanteEmCentavos?: number;
+  creditoReservadoParaAgendamentoId?: string;
+  creditoReservadoEmCentavos?: number;
+  creditoReservadoAte?: string;
   createdAt: string;
   updatedAt: string;
 }

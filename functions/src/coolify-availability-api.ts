@@ -554,7 +554,10 @@ export function createCoolifyApi(
     }
 
     try {
-      const params = Object.fromEntries(url.searchParams.entries());
+      const params = {
+        fusoHorarioOffset: '-03:00',
+        ...Object.fromEntries(url.searchParams.entries()),
+      };
       const agendamentosRepo = new FirestoreAgendamentosRepository(firestore);
       const bloqueiosRepo = new FirestoreBloqueiosRepository(firestore);
       const horariosFixosRepo = new FirestoreHorariosFixosRepository(firestore);

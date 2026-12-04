@@ -272,6 +272,43 @@ describe('AgendamentoFlowPage', () => {
     expect(screen.queryByTestId('pagina-confirmacao-concluido')).not.toBeInTheDocument();
   });
 
+  it('envia ao backend o crédito selecionado para abater do sinal', async () => {
+    mockUseOptionalAuth.mockReturnValue({
+      currentUser: { uid: 'cli-1', displayName: 'Mariana Souza' },
+    });
+    vi.spyOn(agendamentosService, 'listarCreditosSinalDisponiveis').mockResolvedValue([
+      {
+        ...agendamentoSalvoMock,
+        id: 'ag-credito-disponivel',
+        status: 'cancelado',
+        classificacaoCancelamento: 'no_prazo',
+        sinalRetido: false,
+        sinalPagoConfirmado: true,
+        sinalDisponivelReagendamento: true,
+        creditoRestanteEmCentavos: 2500,
+      },
+    ]);
+    const spySolicitar = vi
+      .spyOn(agendamentosService, 'solicitarAgendamentoBackend')
+      .mockResolvedValue({ sucesso: true, dados: agendamentoSalvoMock });
+
+    await renderFlow('/agendar/massagem-relaxante');
+
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+    fireEvent.click(await screen.findByTestId('usar-credito-sinal'));
+    fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
+    fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
+
+    await waitFor(() =>
+      expect(spySolicitar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          metodoPagamento: 'pix',
+          creditoAgendamentoId: 'ag-credito-disponivel',
+        }),
+      ),
+    );
+  });
+
   it('não conclui o agendamento de visitante sem salvar no backend', async () => {
     mockUseOptionalAuth.mockReturnValue(null);
     await renderFlow('/agendar/massagem-relaxante');
@@ -556,5 +593,19 @@ describe('AgendamentoFlowPage', () => {
 
     fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
     expect(await screen.findByText('Confirmação do Agendamento')).toBeInTheDocument();
+  });
+
+  it('exibe como desativados no calendário os horários ocupados por outros agendamentos', async () => {
+    vi.spyOn(horariosService, 'consultarHorariosDisponiveis').mockResolvedValue([
+      '09:00',
+      '09:30',
+      '14:00',
+    ]);
+
+    await renderFlow('/agendar/massagem-relaxante');
+
+    const slotOcupado = await screen.findByTestId('slot-hora-indisponivel-11:00');
+    expect(slotOcupado).toBeDisabled();
+    expect(screen.getByTestId('slot-hora-09:00')).toBeEnabled();
   });
 });

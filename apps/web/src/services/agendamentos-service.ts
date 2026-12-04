@@ -322,6 +322,29 @@ export async function listarAgendamentosBackend(
   }
 }
 
+/** Lista créditos de sinal válidos do próprio cliente, do mais antigo para o mais recente. */
+export async function listarCreditosSinalDisponiveis(
+  clienteId: string,
+): Promise<SharedAgendamento[]> {
+  if (!db || auth?.currentUser?.uid !== clienteId) return [];
+  const snapshot = await getDocs(
+    query(collection(db, 'agendamentos'), where('clienteId', '==', clienteId)),
+  );
+  return snapshot.docs
+    .map((docSnap) => ({ ...(docSnap.data() as SharedAgendamento), id: docSnap.id }))
+    .filter(
+      (booking) =>
+        booking.status === 'cancelado' &&
+        booking.classificacaoCancelamento === 'no_prazo' &&
+        booking.sinalRetido === false &&
+        booking.sinalPagoConfirmado === true &&
+        booking.sinalDisponivelReagendamento === true &&
+        Number.isSafeInteger(booking.creditoRestanteEmCentavos ?? booking.valorSinalEmCentavos) &&
+        (booking.creditoRestanteEmCentavos ?? booking.valorSinalEmCentavos) > 0,
+    )
+    .sort((a, b) => a.dataHoraInicio.localeCompare(b.dataHoraInicio));
+}
+
 /**
  * Consulta agendamentos diretamente no Firestore para a visão da agenda administrativa.
  */

@@ -121,6 +121,134 @@ describe('Agendamentos Service (Functions Backend)', () => {
       expect(agendamento.dataHoraFim).toBe('2026-10-22T11:00:00.000Z');
     });
 
+    it('vincula ao novo agendamento o crédito de sinal disponível do próprio cliente', async () => {
+      const original = await solicitarAgendamentoComConfigTeste(
+        {
+          servicoId: 'massagem-relaxante',
+          servicoNome: 'Massagem Relaxante',
+          duracaoMinutos: 60,
+          valorTotalEmCentavos: 17000,
+          dataHoraInicio: '2026-10-22T14:00:00.000Z',
+          metodoPagamento: 'pix' as const,
+        },
+        clienteUser,
+        repo,
+      );
+      await repo.atualizar({
+        ...original,
+        status: 'cancelado',
+        statusPagamento: 'pago',
+        sinalPagoConfirmado: true,
+        classificacaoCancelamento: 'no_prazo',
+        sinalRetido: false,
+        sinalDisponivelReagendamento: true,
+        creditoRestanteEmCentavos: 5100,
+      });
+
+      const novo = await solicitarAgendamentoComConfigTeste(
+        {
+          servicoId: 'massagem-relaxante',
+          servicoNome: 'Massagem Relaxante',
+          duracaoMinutos: 60,
+          valorTotalEmCentavos: 17000,
+          dataHoraInicio: '2026-10-29T10:00:00.000Z',
+          metodoPagamento: 'pix' as const,
+          creditoAgendamentoId: original.id,
+        },
+        clienteUser,
+        repo,
+      );
+
+      expect(novo.creditoAgendamentoOrigemId).toBe(original.id);
+      expect(novo.status).toBe('pendente');
+    });
+
+    it('não permite vincular crédito de sinal pertencente a outro cliente', async () => {
+      const original = await solicitarAgendamentoComConfigTeste(
+        {
+          servicoId: 'massagem-relaxante',
+          servicoNome: 'Massagem Relaxante',
+          duracaoMinutos: 60,
+          valorTotalEmCentavos: 17000,
+          dataHoraInicio: '2026-10-22T14:00:00.000Z',
+          metodoPagamento: 'pix' as const,
+        },
+        clienteUser,
+        repo,
+      );
+      await repo.atualizar({
+        ...original,
+        clienteId: 'outro-cliente',
+        status: 'cancelado',
+        statusPagamento: 'pago',
+        sinalPagoConfirmado: true,
+        classificacaoCancelamento: 'no_prazo',
+        sinalRetido: false,
+        sinalDisponivelReagendamento: true,
+        creditoRestanteEmCentavos: 5100,
+      });
+
+      await expect(
+        solicitarAgendamentoComConfigTeste(
+          {
+            servicoId: 'massagem-relaxante',
+            servicoNome: 'Massagem Relaxante',
+            duracaoMinutos: 60,
+            valorTotalEmCentavos: 17000,
+            dataHoraInicio: '2026-10-29T10:00:00.000Z',
+            metodoPagamento: 'pix' as const,
+            creditoAgendamentoId: original.id,
+          },
+          clienteUser,
+          repo,
+        ),
+      ).rejects.toMatchObject({ statusCode: 409 });
+    });
+
+    it('não cria reserva usando crédito reservado para outra tentativa de pagamento', async () => {
+      const original = await solicitarAgendamentoComConfigTeste(
+        {
+          servicoId: 'massagem-relaxante',
+          servicoNome: 'Massagem Relaxante',
+          duracaoMinutos: 60,
+          valorTotalEmCentavos: 17000,
+          dataHoraInicio: '2026-10-22T14:00:00.000Z',
+          metodoPagamento: 'pix' as const,
+        },
+        clienteUser,
+        repo,
+      );
+      await repo.atualizar({
+        ...original,
+        status: 'cancelado',
+        statusPagamento: 'pago',
+        sinalPagoConfirmado: true,
+        classificacaoCancelamento: 'no_prazo',
+        sinalRetido: false,
+        sinalDisponivelReagendamento: true,
+        creditoRestanteEmCentavos: 5100,
+        creditoReservadoParaAgendamentoId: 'ag-outra-tentativa',
+        creditoReservadoEmCentavos: 3000,
+        creditoReservadoAte: new Date(Date.now() + 60_000).toISOString(),
+      });
+
+      await expect(
+        solicitarAgendamentoComConfigTeste(
+          {
+            servicoId: 'massagem-relaxante',
+            servicoNome: 'Massagem Relaxante',
+            duracaoMinutos: 60,
+            valorTotalEmCentavos: 17000,
+            dataHoraInicio: '2026-10-29T10:00:00.000Z',
+            metodoPagamento: 'pix' as const,
+            creditoAgendamentoId: original.id,
+          },
+          clienteUser,
+          repo,
+        ),
+      ).rejects.toMatchObject({ statusCode: 409 });
+    });
+
     it('confirma agendamento presencial administrativo sem exigir sinal ou flag de isenção', async () => {
       const input = {
         servicoId: 'drenagem-linfatica',

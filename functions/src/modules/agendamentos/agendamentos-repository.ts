@@ -1,4 +1,4 @@
-import type { Firestore, Transaction } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import type { Agendamento } from '@clinica/shared';
 
 export interface AgendamentosRepository {
@@ -106,7 +106,7 @@ export class FirestoreAgendamentosRepository implements AgendamentosRepository {
     dataYmd: string,
   ): Promise<Agendamento[]> {
     const startOfDay = `${dataYmd}T00:00:00.000Z`;
-    const endOfDay = `${dataYmd}T23:59:59.999Z`;
+    const endOfDay = new Date(`${dataYmd}T23:59:59.999-03:00`).toISOString();
 
     const query = this.collection
       .where('profissionalId', '==', profissionalId)
@@ -132,7 +132,29 @@ export class FirestoreAgendamentosRepository implements AgendamentosRepository {
   async atualizar(agendamento: Agendamento): Promise<Agendamento> {
     const ref = this.collection.doc(agendamento.id);
     if (this.tx) this.tx.update(ref, { ...agendamento });
-    else
+    else if (agendamento.status === 'cancelado' && agendamento.creditoAgendamentoOrigemId) {
+      await this.firestore.runTransaction(async (transaction) => {
+        const bookingSnapshot = await transaction.get(ref);
+        const existing = bookingSnapshot.data() as Agendamento | undefined;
+        const creditRef = existing?.creditoAgendamentoOrigemId
+          ? this.collection.doc(existing.creditoAgendamentoOrigemId)
+          : null;
+        const creditSnapshot = creditRef ? await transaction.get(creditRef) : null;
+        transaction.update(ref, { ...agendamento, updatedAt: new Date().toISOString() });
+        if (
+          creditRef &&
+          creditSnapshot?.exists &&
+          creditSnapshot.data()?.creditoReservadoParaAgendamentoId === agendamento.id
+        ) {
+          transaction.update(creditRef, {
+            creditoReservadoParaAgendamentoId: FieldValue.delete(),
+            creditoReservadoEmCentavos: FieldValue.delete(),
+            creditoReservadoAte: FieldValue.delete(),
+            atualizadoEm: FieldValue.serverTimestamp(),
+          });
+        }
+      });
+    } else
       await ref.update({
         ...agendamento,
         updatedAt: new Date().toISOString(),

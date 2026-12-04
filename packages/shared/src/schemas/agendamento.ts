@@ -91,6 +91,8 @@ export const solicitarAgendamentoInputSchema = z.object({
     .optional(),
   // Campo exclusivo para criação presencial por administradora
   isencaoSinalAdmin: z.boolean().optional().default(false),
+  // Crédito de sinal liberado por cancelamento no prazo a aplicar nesta reserva.
+  creditoAgendamentoId: z.string().min(1).optional(),
 });
 
 export type SolicitarAgendamentoInput = z.input<typeof solicitarAgendamentoInputSchema>;
@@ -161,6 +163,13 @@ export const agendamentoSchema = z.object({
   faltaRegistradaEm: z.string().optional(),
   motivoCancelamento: z.string().optional(),
   sinalRetido: z.boolean().optional(),
+  creditoAgendamentoOrigemId: z.string().optional(),
+  sinalTransferidoParaAgendamentoId: z.string().optional(),
+  sinalTransferidoEm: z.string().optional(),
+  creditoRestanteEmCentavos: z.number().int().nonnegative().optional(),
+  creditoReservadoParaAgendamentoId: z.string().optional(),
+  creditoReservadoEmCentavos: z.number().int().nonnegative().optional(),
+  creditoReservadoAte: z.string().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
