@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  cancelMercadoPagoPayment,
   createMercadoPagoPixPayment,
   createPixPaymentBody,
   isValidPixPayload,
@@ -22,6 +23,38 @@ describe('Mercado Pago Pix helpers', () => {
     idempotencyKey: 'idempotency-123',
     webhookUrl: 'https://apipagamento.kndevs.tech/api/webhooks/mercadopago',
   };
+
+  it('cancela uma cobrança pendente no Mercado Pago', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ id: 123, status: 'cancelled' }), { status: 200 }),
+      );
+
+    await expect(cancelMercadoPagoPayment('123', 'test-token', fetcher)).resolves.toMatchObject({
+      id: 123,
+      status: 'cancelled',
+    });
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://api.mercadopago.com/v1/payments/123',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ status: 'cancelled' }),
+      }),
+    );
+  });
+
+  it('não permite substituir o Pix se o provedor não confirmar o cancelamento', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ id: 123, status: 'approved' }), { status: 200 }),
+      );
+
+    await expect(cancelMercadoPagoPayment('123', 'test-token', fetcher)).rejects.toThrow(
+      'não confirmou que o Pix anterior foi cancelado',
+    );
+  });
 
   it('constrói cobrança Pix com valor em reais, referência e vencimento', () => {
     expect(createPixPaymentBody(input)).toEqual({

@@ -7,6 +7,7 @@ Este documento registra decisões; não representa funcionalidades implementadas
 - Clientes nunca acessarão dados administrativos.
 - Agendamento feito pelo cliente exigirá sinal de 30%.
 - O horário reservado pelo cliente para pagamento via Pix fica retido por 30 minutos; depois do vencimento da cobrança, a reserva expira e o horário volta a ficar disponível.
+- Se o cliente trocar a escolha de crédito após gerar um Pix, a API só emite a nova cobrança depois que o Mercado Pago confirmar o cancelamento da anterior. Pagamento já aprovado ou cancelamento não confirmado impede a troca. A nova cobrança reinicia o prazo de reserva de 30 minutos.
 - A administradora poderá criar agendamento presencial sem sinal.
 - Cancelamento será permitido com pelo menos três horas de antecedência.
 - Não haverá estorno em dinheiro.

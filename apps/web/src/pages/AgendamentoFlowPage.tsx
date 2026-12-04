@@ -284,6 +284,12 @@ export function AgendamentoFlowPage() {
     : 0;
   const valorPendenteSinalEmCentavos = valoresSinal.sinalInCents - creditoAplicadoEmCentavos;
   const creditoCobreSinal = Boolean(creditoSelecionado && valorPendenteSinalEmCentavos === 0);
+  const escolhaCreditoDifereDoPix = Boolean(
+    agendamentoAguardandoPix &&
+    pixPayment?.qrCode &&
+    (agendamentoAguardandoPix.creditoAgendamentoOrigemId || null) !==
+      (creditoSelecionadoId || null),
+  );
   const dataFormatadaTexto = new Date(`${dataSelecionada}T12:00:00`).toLocaleDateString('pt-BR', {
     weekday: 'long',
     day: '2-digit',
@@ -409,22 +415,11 @@ export function AgendamentoFlowPage() {
       setErroPagamento('Entre na sua conta para continuar com o agendamento.');
       return;
     }
-    if (
-      agendamentoAguardandoPix &&
-      creditoSelecionadoId &&
-      agendamentoAguardandoPix.creditoAgendamentoOrigemId !== creditoSelecionadoId
-    ) {
-      setPixPayment(null);
-      setErroPagamento(
-        'Esta reserva já foi iniciada sem esse crédito. O Pix anterior continua válido; para usar o crédito, escolha outro horário e crie uma nova reserva.',
-      );
-      setStep('pagamento');
-      return;
-    }
     if (!(await verificarCpfPerfilParaPix())) {
       setErroPagamento('Adicione um CPF válido ao seu perfil antes de gerar o Pix.');
       return;
     }
+    if (escolhaCreditoDifereDoPix) setPixPayment(null);
     setCriandoPagamento(true);
     try {
       let booking = agendamentoAguardandoPix;
@@ -450,7 +445,7 @@ export function AgendamentoFlowPage() {
         setAgendamentoAguardandoPix(booking);
         savePendingPixBooking(sessionStorage, currentUser.uid, booking);
       }
-      const paymentResult = await solicitarPixMercadoPago(booking.id);
+      const paymentResult = await solicitarPixMercadoPago(booking.id, creditoSelecionadoId || null);
       if (!paymentResult.sucesso || !paymentResult.dados) {
         setErroPagamento(paymentResult.erro || 'Não foi possível gerar o Pix.');
         return;
@@ -461,6 +456,12 @@ export function AgendamentoFlowPage() {
         );
         return;
       }
+      const bookingComCredito = {
+        ...booking,
+        creditoAgendamentoOrigemId: creditoSelecionadoId || undefined,
+      };
+      setAgendamentoAguardandoPix(bookingComCredito);
+      savePendingPixBooking(sessionStorage, currentUser.uid, bookingComCredito);
       setPixPayment(paymentResult.dados);
       if (paymentResult.dados.status === 'pago')
         concluirAgendamentoPix(paymentResult.dados.creditoRestanteEmCentavos);
@@ -1008,7 +1009,7 @@ export function AgendamentoFlowPage() {
                 data-testid="avancar-pagamento-btn"
                 disabled={criandoPagamento}
                 onClick={() => {
-                  if (creditoCobreSinal) {
+                  if (creditoCobreSinal || escolhaCreditoDifereDoPix) {
                     void handleFinalizarPix();
                     return;
                   }
@@ -1017,7 +1018,7 @@ export function AgendamentoFlowPage() {
                 className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--color-brand-strong)] px-6 py-3.5 text-sm font-bold text-white shadow-md transition-all hover:bg-[var(--color-brand-deep)] active:scale-[0.98]"
               >
                 {criandoPagamento
-                  ? 'Confirmando com crédito…'
+                  ? 'Processando pagamento…'
                   : creditoCobreSinal
                     ? 'Confirmar agendamento com crédito'
                     : 'Avançar para Pagamento'}

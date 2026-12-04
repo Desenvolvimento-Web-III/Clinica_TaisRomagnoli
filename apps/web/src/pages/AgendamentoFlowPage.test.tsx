@@ -287,6 +287,7 @@ describe('AgendamentoFlowPage', () => {
     await waitFor(() =>
       expect(mercadoPagoService.solicitarPixMercadoPago).toHaveBeenCalledWith(
         agendamentoSalvoMock.id,
+        null,
       ),
     );
     expect(screen.queryByTestId('pagina-confirmacao-concluido')).not.toBeInTheDocument();
@@ -467,7 +468,7 @@ describe('AgendamentoFlowPage', () => {
     expect(screen.queryByTestId('pix-copia-cola-container')).not.toBeInTheDocument();
   });
 
-  it('não reutiliza Pix existente quando o cliente volta e seleciona um crédito', async () => {
+  it('substitui o Pix anterior quando o cliente volta e seleciona um crédito', async () => {
     mockUseOptionalAuth.mockReturnValue({
       currentUser: { uid: 'cli-1', displayName: 'Mariana Souza' },
     });
@@ -487,6 +488,29 @@ describe('AgendamentoFlowPage', () => {
       sucesso: true,
       dados: agendamentoSalvoMock,
     });
+    const solicitarPix = vi
+      .spyOn(mercadoPagoService, 'solicitarPixMercadoPago')
+      .mockResolvedValueOnce({
+        sucesso: true,
+        dados: {
+          agendamentoId: agendamentoSalvoMock.id,
+          pagamentoId: 'mp-pix-sem-credito',
+          status: 'pendente',
+          valorEmCentavos: agendamentoSalvoMock.valorSinalEmCentavos,
+          qrCode: 'pix-antigo',
+          expiraEm: '2026-10-20T10:30:00.000Z',
+        },
+      })
+      .mockResolvedValueOnce({
+        sucesso: true,
+        dados: {
+          agendamentoId: agendamentoSalvoMock.id,
+          pagamentoId: 'mp-pix-com-credito',
+          status: 'pago',
+          valorEmCentavos: 0,
+          valorCreditoAplicadoEmCentavos: agendamentoSalvoMock.valorSinalEmCentavos,
+        },
+      });
 
     await renderFlow('/agendar/massagem-relaxante');
     fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
@@ -497,11 +521,14 @@ describe('AgendamentoFlowPage', () => {
     fireEvent.click(await screen.findByTestId('usar-credito-sinal'));
     fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /reserva já foi iniciada sem esse crédito/i,
+    expect(await screen.findByTestId('pagina-confirmacao-concluido')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(solicitarPix).toHaveBeenNthCalledWith(1, agendamentoSalvoMock.id, null);
+    expect(solicitarPix).toHaveBeenNthCalledWith(
+      2,
+      agendamentoSalvoMock.id,
+      'ag-credito-disponivel',
     );
-    expect(screen.queryByTestId('pix-copia-cola-container')).not.toBeInTheDocument();
-    expect(mercadoPagoService.solicitarPixMercadoPago).toHaveBeenCalledTimes(1);
   });
 
   it('não fica consultando em loop uma reserva retomada sem pagamento criado', async () => {
