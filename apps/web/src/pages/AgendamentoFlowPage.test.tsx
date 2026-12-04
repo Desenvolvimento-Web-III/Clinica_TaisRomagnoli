@@ -311,7 +311,13 @@ describe('AgendamentoFlowPage', () => {
 
     expect(await screen.findByText('Calendário')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Pagamento do sinal' })).not.toBeInTheDocument();
-    expect(sessionStorage.getItem('clinica:pending-pix:cli-1')).not.toBeNull();
+    expect(sessionStorage.getItem('clinica:pending-pix:cli-1')).toBeNull();
+    fireEvent.click(screen.getByTestId('dia-disponivel-2026-10-23'));
+    const availableSlots = await screen.findAllByTestId(/^slot-hora-/);
+    fireEvent.click(availableSlots[0]!);
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+    expect(screen.getByText('Confirmação do Agendamento')).toBeInTheDocument();
+    expect(mercadoPagoService.solicitarPixMercadoPago).toHaveBeenCalledTimes(1);
   });
 
   it('não reaproveita o Pix quando troca de serviço sem desmontar o fluxo', async () => {
@@ -331,7 +337,7 @@ describe('AgendamentoFlowPage', () => {
 
     expect(await screen.findByText('Calendário')).toBeInTheDocument();
     expect(screen.queryByTestId('pix-copia-cola-container')).not.toBeInTheDocument();
-    expect(sessionStorage.getItem('clinica:pending-pix:cli-1')).not.toBeNull();
+    expect(sessionStorage.getItem('clinica:pending-pix:cli-1')).toBeNull();
     expect(mercadoPagoService.solicitarPixMercadoPago).toHaveBeenCalledTimes(1);
   });
 
