@@ -41,4 +41,26 @@ describe('BookingCalendar', () => {
 
     expect(screen.getByTestId('dia-disponivel-2026-12-01')).toBeInTheDocument();
   });
+
+  it('exibe horários já agendados ou bloqueados como desativados para seleção', () => {
+    const onSelectHorario = vi.fn();
+    render(
+      <BookingCalendar
+        dataSelecionada="2026-12-02"
+        horarioSelecionado="10:00"
+        horariosDisponiveis={['10:00', '12:00']}
+        horariosGradeDia={['10:00', '11:00', '12:00']}
+        diasAtivosClinica={[1, 2, 3, 4, 5, 6]}
+        onSelectData={vi.fn()}
+        onSelectHorario={onSelectHorario}
+        onConfirmar={vi.fn()}
+      />,
+    );
+
+    const slotIndisponivel = screen.getByTestId('slot-hora-indisponivel-11:00');
+    expect(slotIndisponivel).toBeDisabled();
+    expect(slotIndisponivel).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('slot-hora-10:00')).toBeEnabled();
+    expect(screen.getByTestId('slot-hora-12:00')).toBeEnabled();
+  });
 });

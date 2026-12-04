@@ -58,7 +58,10 @@ export async function obterHorarios(
   const snapshot = await docRef.get();
 
   if (!snapshot.exists) {
-    throw new HorariosBusinessError('A clínica ainda não cadastrou os horários de funcionamento.', 409);
+    throw new HorariosBusinessError(
+      'A clínica ainda não cadastrou os horários de funcionamento.',
+      409,
+    );
   }
 
   const data = snapshot.data();
@@ -209,6 +212,7 @@ export async function consultarGradeHorariosDisponiveis(
     horariosFixos,
     clienteIdSolicitante,
     dataReferencia,
+    fusoHorarioOffset: parsed.fusoHorarioOffset ?? 'Z',
   });
 
   let slotsFinais = slots;
@@ -216,7 +220,7 @@ export async function consultarGradeHorariosDisponiveis(
     const hojeYmd = obterDataAtualIso(dataReferencia);
     if (parsed.data === hojeYmd) {
       slotsFinais = slots.filter((s) => {
-        const slotMs = new Date(`${parsed.data}T${s.horaInicio}:00.000Z`).getTime();
+        const slotMs = new Date(s.dataHoraInicioIso).getTime();
         return slotMs > dataReferencia.getTime();
       });
     }

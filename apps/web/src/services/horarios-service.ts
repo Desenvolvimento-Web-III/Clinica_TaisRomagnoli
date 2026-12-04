@@ -88,6 +88,15 @@ export async function salvarHorariosFuncionamento(
   return dadosCompletos;
 }
 
+function obterOffsetFusoHorarioLocal(): string {
+  const offsetMin = -new Date().getTimezoneOffset();
+  const sinal = offsetMin >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMin);
+  const horas = String(Math.floor(abs / 60)).padStart(2, '0');
+  const minutos = String(abs % 60).padStart(2, '0');
+  return `${sinal}${horas}:${minutos}`;
+}
+
 /**
  * Consulta a disponibilidade calculada no backend com agendamentos, bloqueios e horários fixos.
  */
@@ -100,6 +109,7 @@ export async function consultarHorariosDisponiveis(params: {
   const query = new URLSearchParams({
     data: params.data,
     profissionalId: params.profissionalId ?? 'prof-tais-romagnoli',
+    fusoHorarioOffset: obterOffsetFusoHorarioLocal(),
     ...(params.servicoId ? { servicoId: params.servicoId } : {}),
     ...(params.duracaoMinutos ? { duracaoMinutos: String(params.duracaoMinutos) } : {}),
   });
