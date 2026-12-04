@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import {
@@ -122,6 +122,19 @@ export function AgendamentoFlowPage() {
   const [configuracaoHorariosCarregada, setConfiguracaoHorariosCarregada] = useState(false);
   const [erroDisponibilidade, setErroDisponibilidade] = useState<string | null>(null);
   const [anamneseCompleta, setAnamneseCompleta] = useState<boolean | null>(null);
+  const previousServiceIdRef = useRef(selectedServiceId);
+
+  // React Router mantém o componente quando só muda o parâmetro da rota.
+  // Descarte o estado local do Pix anterior ao trocar de serviço.
+  useEffect(() => {
+    if (previousServiceIdRef.current === selectedServiceId) return;
+    previousServiceIdRef.current = selectedServiceId;
+    setStep('calendario');
+    setHorarioSelecionado('');
+    setAgendamentoAguardandoPix(null);
+    setPixPayment(null);
+    setErroPagamento(null);
+  }, [selectedServiceId]);
 
   useEffect(() => {
     let ativo = true;
@@ -304,6 +317,9 @@ export function AgendamentoFlowPage() {
     if (consumePendingPixBookingRestoreSkip(sessionStorage, uid)) return;
     const booking = readPendingPixBooking(sessionStorage, uid);
     if (!booking) return;
+    // Uma reserva Pix só pode ser retomada no fluxo do serviço que a criou.
+    // O registro permanece salvo até expirar, mas não deve sequestrar outro agendamento.
+    if (selectedServiceId && booking.servicoId !== selectedServiceId) return;
     let ativo = true;
     void Promise.resolve()
       .then(() => {
@@ -331,7 +347,7 @@ export function AgendamentoFlowPage() {
     return () => {
       ativo = false;
     };
-  }, [currentUserId, concluirAgendamentoPix]);
+  }, [currentUserId, selectedServiceId, concluirAgendamentoPix]);
 
   useEffect(() => {
     const bookingId = agendamentoAguardandoPix?.id;

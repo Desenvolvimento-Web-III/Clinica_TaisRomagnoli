@@ -153,7 +153,17 @@ describe('AgendamentoFlowPage', () => {
     const result = render(
       <MemoryRouter initialEntries={[initialRoute]}>
         <Routes>
-          <Route path="/agendar/:serviceId" element={<AgendamentoFlowPage />} />
+          <Route
+            path="/agendar/:serviceId"
+            element={
+              <>
+                <Link data-testid="switch-service-link" to="/agendar/reflexologia-podal">
+                  Escolher Reflexologia Podal
+                </Link>
+                <AgendamentoFlowPage />
+              </>
+            }
+          />
           <Route path="/agendar" element={<AgendamentoFlowPage />} />
           <Route
             path="/servicos"
@@ -302,6 +312,27 @@ describe('AgendamentoFlowPage', () => {
     expect(await screen.findByText('Calendário')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Pagamento do sinal' })).not.toBeInTheDocument();
     expect(sessionStorage.getItem('clinica:pending-pix:cli-1')).not.toBeNull();
+  });
+
+  it('não reaproveita o Pix quando troca de serviço sem desmontar o fluxo', async () => {
+    vi.spyOn(agendamentosService, 'solicitarAgendamentoBackend').mockResolvedValue({
+      sucesso: true,
+      dados: agendamentoSalvoMock,
+    });
+
+    await renderFlow('/agendar/massagem-relaxante');
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+    fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
+    fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
+    expect(await screen.findByTestId('pix-copia-cola-container')).toBeInTheDocument();
+
+    // A troca de parâmetro preserva a instância React Router desta rota.
+    fireEvent.click(screen.getByTestId('switch-service-link'));
+
+    expect(await screen.findByText('Calendário')).toBeInTheDocument();
+    expect(screen.queryByTestId('pix-copia-cola-container')).not.toBeInTheDocument();
+    expect(sessionStorage.getItem('clinica:pending-pix:cli-1')).not.toBeNull();
+    expect(mercadoPagoService.solicitarPixMercadoPago).toHaveBeenCalledTimes(1);
   });
 
   it('envia ao backend o crédito selecionado para abater do sinal', async () => {
