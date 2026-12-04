@@ -57,6 +57,7 @@ export function mapBackendAgendamentoToUi(item: SharedAgendamento): UiAgendament
     id: item.id,
     clienteId: item.clienteId,
     servicoId: item.servicoId,
+    creditoAgendamentoOrigemId: item.creditoAgendamentoOrigemId,
     servicoNome: item.servicoNome,
     servicoCategoria: 'Massoterapia',
     duracaoMinutos: item.duracaoMinutos,
