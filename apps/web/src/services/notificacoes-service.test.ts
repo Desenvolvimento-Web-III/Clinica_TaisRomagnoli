@@ -279,42 +279,55 @@ describe('notificacoes-service', () => {
   });
 
   describe('ouvirNotificacoesClienteEmTempoReal', () => {
-    it('configura o listener do Firestore e invoca o callback ao receber novos documentos', () => {
+    it('ignora a carga inicial e informa notificações novas sem lidas', () => {
       const unsubscribeMock = vi.fn();
       mockCollection.mockReturnValue({});
       mockOrderBy.mockReturnValue({});
       mockLimit.mockReturnValue({});
       mockQuery.mockReturnValue({});
 
+      const notificationDoc = (id: string, titulo: string) => ({
+        id,
+        data: () => ({
+          tipo: 'comunicado',
+          titulo,
+          mensagem: 'Chegou agora',
+          lida: false,
+          createdAt: '2026-10-25T15:00:00.000Z',
+        }),
+      });
+      const initialDoc = notificationDoc('notif-inicial', 'Aviso antigo');
+      const newDoc = notificationDoc('notif-nova', 'Aviso novo');
+
       mockOnSnapshot.mockImplementation((_query, onNext) => {
         onNext({
           empty: false,
-          docs: [
-            {
-              id: 'notif-realtime',
-              data: () => ({
-                tipo: 'comunicado',
-                titulo: 'Aviso em tempo real',
-                mensagem: 'Chegou agora',
-                lida: false,
-                createdAt: '2026-10-25T15:00:00.000Z',
-              }),
-            },
-          ],
+          docs: [initialDoc],
+          docChanges: () => [{ type: 'added', doc: initialDoc }],
+        });
+        onNext({
+          empty: false,
+          docs: [initialDoc, newDoc],
+          docChanges: () => [{ type: 'added', doc: newDoc }],
         });
         return unsubscribeMock;
       });
 
       const callback = vi.fn();
-      const unsub = ouvirNotificacoesClienteEmTempoReal('user-live', callback);
+      const callbackNova = vi.fn();
+      const unsub = ouvirNotificacoesClienteEmTempoReal('user-live', callback, callbackNova);
 
       expect(unsub).toBe(unsubscribeMock);
-      expect(callback).toHaveBeenCalledWith([
-        expect.objectContaining({
-          id: 'notif-realtime',
-          titulo: 'Aviso em tempo real',
-        }),
-      ]);
+      expect(callback).toHaveBeenLastCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'notif-inicial', titulo: 'Aviso antigo' }),
+          expect.objectContaining({ id: 'notif-nova', titulo: 'Aviso novo' }),
+        ]),
+      );
+      expect(callbackNova).toHaveBeenCalledTimes(1);
+      expect(callbackNova).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'notif-nova', titulo: 'Aviso novo' }),
+      );
     });
   });
 });

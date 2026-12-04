@@ -71,10 +71,16 @@ describe('notifications-store', () => {
 
   it('não grava notificações no armazenamento local', () => {
     initializeProfileNotifications('user-1', 'Beatriz');
-    saveClientNotifications('user-1', [{
-      id: 'local', tipo: 'sistema', titulo: 'Local', mensagem: 'Local', lida: false,
-      createdAt: '2026-11-25T10:00:00.000Z',
-    }]);
+    saveClientNotifications('user-1', [
+      {
+        id: 'local',
+        tipo: 'sistema',
+        titulo: 'Local',
+        mensagem: 'Local',
+        lida: false,
+        createdAt: '2026-11-25T10:00:00.000Z',
+      },
+    ]);
 
     expect(loadClientNotifications('user-1')).toEqual([]);
     expect(localStorage.length).toBe(0);
@@ -109,6 +115,7 @@ describe('notifications-store', () => {
 
     expect(notificacoesService.ouvirNotificacoesClienteEmTempoReal).toHaveBeenCalledWith(
       'user-hook',
+      expect.any(Function),
       expect.any(Function),
     );
 
