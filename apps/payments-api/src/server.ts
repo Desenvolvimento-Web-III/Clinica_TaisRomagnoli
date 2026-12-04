@@ -25,6 +25,7 @@ import {
 } from './mercado-pago.js';
 import { getServiceSignalInCents } from './pricing.js';
 import { getBookingAfterApprovedSignal } from './booking-settlement.js';
+import { calculateSignalCreditApplication } from './signal-credit.js';
 import { parseFirebaseServiceAccountJson } from './firebase-credentials.js';
 import {
   canMarkPaymentCreationAsFailed,
@@ -169,6 +170,13 @@ async function handleCreatePix(
     return;
   }
   const paymentRef = firestore.collection('pagamentos').doc(`mp_${bookingId}`);
+  const creditSourceId =
+    typeof booking.creditoAgendamentoOrigemId === 'string'
+      ? booking.creditoAgendamentoOrigemId
+      : null;
+  const creditRef = creditSourceId
+    ? firestore.collection('agendamentos').doc(creditSourceId)
+    : null;
   const reservaExpiraEm = asExpirationDate(booking.reservaExpiraEm);
   if (reservaExpiraEm && reservaExpiraEm.getTime() <= Date.now()) {
     const expiredPaymentSnapshot = await paymentRef.get();
@@ -269,50 +277,133 @@ async function handleCreatePix(
   }
   let idempotencyKey: string = randomUUID();
   let existingPayment: JsonMap | null = null;
+  let amountToCollectInCents = amountInCents;
+  let creditAppliedInCents = 0;
+  let creditRemainingInCents = 0;
+  let coveredByCredit = false;
+  let creditConflict = false;
 
   await firestore.runTransaction(async (transaction) => {
     const existing = await transaction.get(paymentRef);
+    const creditSnapshot = creditRef ? await transaction.get(creditRef) : null;
     if (existing.exists) {
       existingPayment = existing.data() as JsonMap;
       const existingData = existingPayment as JsonMap;
-      if (existingData.status === 'recusado' || existingData.status === 'cancelado') {
-        transaction.set(paymentRef, {
-          ...existingData,
-          status: 'pendente',
-          statusCriacao: 'criando',
-          idempotencyKey,
-          mercadoPagoPaymentId: FieldValue.delete(),
-          qrCode: FieldValue.delete(),
-          qrCodeBase64: FieldValue.delete(),
-          ticketUrl: FieldValue.delete(),
-          expiraEm: expiresAt.toISOString(),
-          expiraEmIso: expiresAt.toISOString(),
-          dadosCobranca: { metodo: 'pix', instrucoes: 'Aguardando geração da cobrança Pix.' },
-          mercadoPago: {
-            externalReference: bookingId,
-            idempotencyKey,
-            mpStatus: 'pending',
-            transactionAmount: amountInCents / 100,
-            liveMode: config.accessToken.startsWith('APP_USR-'),
-          },
-          updatedAt: now.toISOString(),
+      if (
+        existingData.status === 'pago' ||
+        (existingData.dadosCobranca &&
+          (existingData.dadosCobranca as JsonMap).codigoPixCopiaECola &&
+          !['recusado', 'cancelado'].includes(String(existingData.status)))
+      ) {
+        amountToCollectInCents = Number(existingData.valorEmCentavos ?? amountInCents);
+        creditAppliedInCents = Number(existingData.valorCreditoAplicadoEmCentavos ?? 0);
+        creditRemainingInCents = Number(existingData.creditoRestanteEmCentavos ?? 0);
+        return;
+      }
+      if (
+        !['recusado', 'cancelado'].includes(String(existingData.status)) &&
+        existingData.statusCriacao !== 'erro'
+      ) {
+        return;
+      }
+      if (existingData.statusCriacao === 'erro') {
+        idempotencyKey = String(existingData.idempotencyKey || idempotencyKey);
+      }
+      existingPayment = null;
+    }
+
+    if (creditRef) {
+      const credit = creditSnapshot?.data() as JsonMap | undefined;
+      const reservedFor = credit?.creditoReservadoParaAgendamentoId;
+      const reservedUntil = asExpirationDate(credit?.creditoReservadoAte);
+      if (
+        !creditSnapshot?.exists ||
+        credit?.clienteId !== decoded.uid ||
+        credit?.status !== 'cancelado' ||
+        credit?.classificacaoCancelamento !== 'no_prazo' ||
+        credit?.sinalRetido !== false ||
+        credit?.sinalPagoConfirmado !== true ||
+        credit?.sinalDisponivelReagendamento !== true ||
+        (typeof reservedFor === 'string' &&
+          reservedFor !== bookingId &&
+          (!reservedUntil || reservedUntil.getTime() > now.getTime()))
+      ) {
+        creditConflict = true;
+        return;
+      }
+      const available = Number(credit.creditoRestanteEmCentavos ?? credit.valorSinalEmCentavos);
+      if (!Number.isSafeInteger(available) || available <= 0) {
+        creditConflict = true;
+        return;
+      }
+      creditAppliedInCents =
+        reservedFor === bookingId && Number.isSafeInteger(credit.creditoReservadoEmCentavos)
+          ? Math.min(amountInCents, Number(credit.creditoReservadoEmCentavos))
+          : calculateSignalCreditApplication(amountInCents, available).appliedInCents;
+      amountToCollectInCents = amountInCents - creditAppliedInCents;
+      creditRemainingInCents = available - creditAppliedInCents;
+      coveredByCredit = amountToCollectInCents === 0;
+      if (coveredByCredit) {
+        const bookingSnapshot = await transaction.get(bookingRef);
+        const anamneseSnapshot = await transaction.get(
+          firestore.collection('anamneses').doc(String(booking.clienteId)),
+        );
+        if (!bookingSnapshot.exists) {
+          creditConflict = true;
+          return;
+        }
+        const bookingData = bookingSnapshot.data() as JsonMap;
+        const bookingPaymentUpdate = getBookingAfterApprovedSignal(
+          bookingData,
+          anamneseSnapshot.data() as JsonMap | undefined,
+        );
+        transaction.update(creditRef, {
+          creditoRestanteEmCentavos: creditRemainingInCents,
+          sinalDisponivelReagendamento: creditRemainingInCents > 0,
+          sinalTransferidoParaAgendamentoId: bookingId,
+          sinalTransferidoEm: now.toISOString(),
+          creditoReservadoParaAgendamentoId: FieldValue.delete(),
+          creditoReservadoEmCentavos: FieldValue.delete(),
+          creditoReservadoAte: FieldValue.delete(),
           atualizadoEm: FieldValue.serverTimestamp(),
         });
-        existingPayment = null;
-      } else {
-        idempotencyKey = String(existingData.idempotencyKey || idempotencyKey);
-        if (existingData.statusCriacao === 'erro') {
-          transaction.update(paymentRef, {
-            status: 'pendente',
-            statusCriacao: 'criando',
-            atualizadoEm: FieldValue.serverTimestamp(),
-            updatedAt: now.toISOString(),
-          });
-          existingPayment = null;
-        }
+        transaction.update(bookingRef, {
+          cobrancaSinalId: paymentRef.id,
+          statusPagamento: 'pago',
+          valorSinalPagoEmCentavos: amountInCents,
+          sinalPagoConfirmado: true,
+          pagoEm: FieldValue.serverTimestamp(),
+          reservaExpiraEm: FieldValue.delete(),
+          ...(bookingPaymentUpdate || {}),
+          updatedAt: now.toISOString(),
+        });
+        transaction.set(paymentRef, {
+          id: paymentRef.id,
+          agendamentoId: bookingId,
+          clienteId: decoded.uid,
+          servicoId: booking.servicoId,
+          metodoPagamento: 'credito_sinal',
+          status: 'pago',
+          valorEmCentavos: 0,
+          valorSinalEmCentavos: amountInCents,
+          valorCreditoAplicadoEmCentavos: creditAppliedInCents,
+          creditoRestanteEmCentavos: creditRemainingInCents,
+          creditoAgendamentoOrigemId: creditSourceId,
+          moeda: 'BRL',
+          criadoEm: FieldValue.serverTimestamp(),
+          pagoEm: FieldValue.serverTimestamp(),
+          atualizadoEm: FieldValue.serverTimestamp(),
+        });
+        return;
       }
-      return;
+      transaction.update(creditRef, {
+        creditoReservadoParaAgendamentoId: bookingId,
+        creditoReservadoEmCentavos: creditAppliedInCents,
+        creditoReservadoAte: expiresAt.toISOString(),
+        atualizadoEm: FieldValue.serverTimestamp(),
+      });
     }
+
     const paymentRecord = cobrancaSinalSchema.parse({
       id: paymentRef.id,
       clienteId: decoded.uid,
@@ -330,33 +421,102 @@ async function handleCreatePix(
       metodoPagamento: 'pix',
       status: 'pendente',
       statusCriacao: 'criando',
+      valorEmCentavos: amountToCollectInCents,
+      valorCreditoAplicadoEmCentavos: creditAppliedInCents,
+      creditoRestanteEmCentavos: creditRemainingInCents,
+      ...(creditAppliedInCents ? { creditoAgendamentoOrigemId: creditSourceId } : {}),
       dadosCobranca: { metodo: 'pix', instrucoes: 'Aguardando geração da cobrança Pix.' },
       mercadoPago: {
         externalReference: bookingId,
         idempotencyKey,
         mpStatus: 'pending',
-        transactionAmount: amountInCents / 100,
+        transactionAmount: amountToCollectInCents / 100,
         liveMode: config.accessToken.startsWith('APP_USR-'),
       },
       expiraEmIso: expiresAt.toISOString(),
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
     });
-    transaction.create(paymentRef, {
+    const paymentData = {
       ...paymentRecord,
+      ...(existing.exists ? (existing.data() as JsonMap) : {}),
+      ...paymentRecord,
+      status: 'pendente',
       statusCriacao: 'criando',
-      valorEmCentavos: amountInCents,
+      valorEmCentavos: amountToCollectInCents,
+      valorCreditoAplicadoEmCentavos: creditAppliedInCents,
+      creditoRestanteEmCentavos: creditRemainingInCents,
+      ...(creditAppliedInCents ? { creditoAgendamentoOrigemId: creditSourceId } : {}),
+      ...(creditAppliedInCents ? {} : { creditoAgendamentoOrigemId: FieldValue.delete() }),
       moeda: 'BRL',
       idempotencyKey,
       criadoEm: FieldValue.serverTimestamp(),
       expiraEm: expiresAt.toISOString(),
-    });
+      expiraEmIso: expiresAt.toISOString(),
+      updatedAt: now.toISOString(),
+      atualizadoEm: FieldValue.serverTimestamp(),
+      mercadoPago: {
+        externalReference: bookingId,
+        idempotencyKey,
+        mpStatus: 'pending',
+        transactionAmount: amountToCollectInCents / 100,
+        liveMode: config.accessToken.startsWith('APP_USR-'),
+      },
+      dadosCobranca: { metodo: 'pix', instrucoes: 'Aguardando geração da cobrança Pix.' },
+      ...(existing.exists
+        ? {
+            mercadoPagoPaymentId: FieldValue.delete(),
+            qrCode: FieldValue.delete(),
+            qrCodeBase64: FieldValue.delete(),
+            ticketUrl: FieldValue.delete(),
+          }
+        : {}),
+    };
+    if (existing.exists) transaction.set(paymentRef, paymentData, { merge: true });
+    else transaction.create(paymentRef, paymentData);
   });
+
+  if (creditConflict) {
+    sendJson(response, 409, {
+      error: 'O crédito de sinal selecionado não está mais disponível.',
+      code: 'credito_sinal_indisponivel',
+    });
+    return;
+  }
+
+  if (coveredByCredit) {
+    sendJson(response, 200, {
+      dados: {
+        agendamentoId: bookingId,
+        pagamentoId: paymentRef.id,
+        status: 'pago',
+        valorEmCentavos: 0,
+        valorSinalEmCentavos: amountInCents,
+        valorCreditoAplicadoEmCentavos: creditAppliedInCents,
+        creditoRestanteEmCentavos: creditRemainingInCents,
+      },
+    });
+    return;
+  }
 
   if (existingPayment) {
     const existing = existingPayment as JsonMap;
     if (existing.clienteId !== decoded.uid) {
       sendJson(response, 403, { error: 'Cobrança não pertence à sua conta.' });
+      return;
+    }
+    if (existing.status === 'pago') {
+      sendJson(response, 200, {
+        dados: {
+          agendamentoId: bookingId,
+          pagamentoId: existing.id,
+          status: 'pago',
+          valorEmCentavos: existing.valorEmCentavos,
+          valorSinalEmCentavos: existing.valorSinalEmCentavos,
+          valorCreditoAplicadoEmCentavos: existing.valorCreditoAplicadoEmCentavos,
+          creditoRestanteEmCentavos: existing.creditoRestanteEmCentavos,
+        },
+      });
       return;
     }
     const existingCharge = existing.dadosCobranca as JsonMap | undefined;
@@ -371,6 +531,9 @@ async function handleCreatePix(
           pagamentoId: existing.id,
           status: existing.status,
           valorEmCentavos: existing.valorEmCentavos,
+          valorSinalEmCentavos: existing.valorSinalEmCentavos,
+          valorCreditoAplicadoEmCentavos: existing.valorCreditoAplicadoEmCentavos,
+          creditoRestanteEmCentavos: existing.creditoRestanteEmCentavos,
           qrCode: existingCharge.codigoPixCopiaECola,
           qrCodeBase64: existingCharge.qrCodeBase64,
           expiraEm: existing.expiraEmIso,
@@ -390,7 +553,7 @@ async function handleCreatePix(
     const payment = await createMercadoPagoPixPayment(
       {
         bookingId,
-        amountInCents,
+        amountInCents: amountToCollectInCents,
         description: `Sinal da reserva - ${String(booking.servicoNome || 'Serviço da clínica')}`,
         payerEmail,
         payerCpf,
@@ -400,14 +563,17 @@ async function handleCreatePix(
       },
       config.accessToken,
     );
-    await saveProviderPayment(paymentRef, firestore, payment, amountInCents);
+    await saveProviderPayment(paymentRef, firestore, payment, amountToCollectInCents);
     const transactionData = payment.point_of_interaction?.transaction_data;
     sendJson(response, 201, {
       dados: {
         agendamentoId: bookingId,
         pagamentoId: paymentRef.id,
         status: mapMercadoPagoStatus(payment.status),
-        valorEmCentavos: amountInCents,
+        valorEmCentavos: amountToCollectInCents,
+        valorSinalEmCentavos: amountInCents,
+        valorCreditoAplicadoEmCentavos: creditAppliedInCents,
+        creditoRestanteEmCentavos: creditRemainingInCents,
         qrCode: transactionData?.qr_code,
         qrCodeBase64: transactionData?.qr_code_base64,
         ticketUrl: transactionData?.ticket_url,
@@ -561,16 +727,49 @@ async function reconcileProviderPayment(
     const current = currentPayment.data() as JsonMap;
     if (!matchesMercadoPagoPayment(current, providerPayment, bookingId)) return;
     const booking = bookingSnap.data() as JsonMap;
+    const creditRef =
+      typeof current.creditoAgendamentoOrigemId === 'string'
+        ? firestore.collection('agendamentos').doc(current.creditoAgendamentoOrigemId)
+        : null;
+    const creditSnapshot = creditRef ? await transaction.get(creditRef) : null;
     const anamneseSnap =
       providerPayment.status === 'approved' && booking.status === 'pendente'
         ? await transaction.get(firestore.collection('anamneses').doc(String(booking.clienteId)))
         : null;
     const anamnese = anamneseSnap?.data() as JsonMap | undefined;
+    let creditSettlement: { remaining: number } | null = null;
+    if (providerPayment.status === 'approved' && creditRef) {
+      const credit = creditSnapshot?.data() as JsonMap | undefined;
+      const available = Number(credit?.creditoRestanteEmCentavos ?? credit?.valorSinalEmCentavos);
+      const reserved = Number(credit?.creditoReservadoEmCentavos);
+      if (
+        !creditSnapshot?.exists ||
+        credit?.creditoReservadoParaAgendamentoId !== bookingId ||
+        !Number.isSafeInteger(available) ||
+        !Number.isSafeInteger(reserved) ||
+        reserved <= 0 ||
+        reserved > available
+      ) {
+        transaction.update(paymentRef, {
+          status: 'revisao_necessaria',
+          statusDetalhe: 'credito_sinal_reserva_invalida',
+          atualizadoEm: FieldValue.serverTimestamp(),
+        });
+        return;
+      }
+      creditSettlement = { remaining: available - reserved };
+    }
+    const releasesCreditReservation =
+      creditRef &&
+      creditSnapshot?.exists &&
+      (status === 'recusado' || status === 'cancelado') &&
+      (creditSnapshot.data() as JsonMap).creditoReservadoParaAgendamentoId === bookingId;
     transaction.update(paymentRef, {
       mercadoPagoPaymentId: String(providerPayment.id),
       status,
       statusCriacao: 'conciliada',
       statusDetalhe: providerPayment.status_detail || null,
+      ...(creditSettlement ? { creditoRestanteEmCentavos: creditSettlement.remaining } : {}),
       ...(providerPayment.status === 'approved' ? { pagoEm: new Date().toISOString() } : {}),
       ...(providerPayment.status === 'approved' ? { pagoEmIso: new Date().toISOString() } : {}),
       mercadoPago: {
@@ -594,14 +793,44 @@ async function reconcileProviderPayment(
       atualizadoEm: FieldValue.serverTimestamp(),
       updatedAt: new Date().toISOString(),
     });
-    if (providerPayment.status === 'approved' && booking.clienteId === current.clienteId) {
+    if (creditRef && creditSettlement) {
+      transaction.update(creditRef, {
+        creditoRestanteEmCentavos: creditSettlement.remaining,
+        sinalDisponivelReagendamento: creditSettlement.remaining > 0,
+        sinalTransferidoParaAgendamentoId: bookingId,
+        sinalTransferidoEm: new Date().toISOString(),
+        creditoReservadoParaAgendamentoId: FieldValue.delete(),
+        creditoReservadoEmCentavos: FieldValue.delete(),
+        creditoReservadoAte: FieldValue.delete(),
+        atualizadoEm: FieldValue.serverTimestamp(),
+      });
+    } else if (releasesCreditReservation && creditRef) {
+      transaction.update(creditRef, {
+        creditoReservadoParaAgendamentoId: FieldValue.delete(),
+        creditoReservadoEmCentavos: FieldValue.delete(),
+        creditoReservadoAte: FieldValue.delete(),
+        atualizadoEm: FieldValue.serverTimestamp(),
+      });
+    }
+    if (
+      providerPayment.status === 'approved' &&
+      booking.clienteId === current.clienteId &&
+      booking.status === 'pendente'
+    ) {
       const bookingPaymentUpdate = getBookingAfterApprovedSignal(
         booking,
         anamnese,
-        typeof current.valorEmCentavos === 'number' ? current.valorEmCentavos : undefined,
+        typeof current.valorSinalEmCentavos === 'number'
+          ? current.valorSinalEmCentavos
+          : typeof current.valorEmCentavos === 'number'
+            ? current.valorEmCentavos
+            : undefined,
       );
       transaction.update(bookingRef, {
         cobrancaSinalId: current.id,
+        statusPagamento: 'pago',
+        sinalPagoConfirmado: true,
+        valorSinalPagoEmCentavos: Number(current.valorSinalEmCentavos ?? current.valorEmCentavos),
         pagoEm: FieldValue.serverTimestamp(),
         reservaExpiraEm: FieldValue.delete(),
         ...(bookingPaymentUpdate || {}),
@@ -622,6 +851,11 @@ async function releaseExpiredBooking(firestore: Firestore, bookingId: string): P
     if (!bookingSnapshot.exists) return;
     const booking = bookingSnapshot.data() as JsonMap;
     const payment = paymentSnapshot.exists ? (paymentSnapshot.data() as JsonMap) : null;
+    const creditRef =
+      typeof booking.creditoAgendamentoOrigemId === 'string'
+        ? firestore.collection('agendamentos').doc(booking.creditoAgendamentoOrigemId)
+        : null;
+    const creditSnapshot = creditRef ? await transaction.get(creditRef) : null;
     if (
       !shouldReleaseExpiredPixReservation({
         bookingStatus: booking.status,
@@ -645,6 +879,18 @@ async function releaseExpiredBooking(firestore: Firestore, bookingId: string): P
       transaction.update(paymentRef, {
         status: 'expirado',
         statusDetalhe: 'reserva_pix_expirada',
+        atualizadoEm: FieldValue.serverTimestamp(),
+      });
+    }
+    if (
+      creditRef &&
+      creditSnapshot?.exists &&
+      (creditSnapshot.data() as JsonMap).creditoReservadoParaAgendamentoId === bookingId
+    ) {
+      transaction.update(creditRef, {
+        creditoReservadoParaAgendamentoId: FieldValue.delete(),
+        creditoReservadoEmCentavos: FieldValue.delete(),
+        creditoReservadoAte: FieldValue.delete(),
         atualizadoEm: FieldValue.serverTimestamp(),
       });
     }
@@ -710,6 +956,9 @@ async function handleGetPayment(
           pagamentoId: payment.id,
           status: 'pago',
           valorEmCentavos: payment.valorEmCentavos,
+          valorSinalEmCentavos: payment.valorSinalEmCentavos,
+          valorCreditoAplicadoEmCentavos: payment.valorCreditoAplicadoEmCentavos,
+          creditoRestanteEmCentavos: payment.creditoRestanteEmCentavos,
           expiraEm: payment.expiraEmIso ?? payment.expiraEm,
         },
       });
@@ -722,6 +971,9 @@ async function handleGetPayment(
         pagamentoId: payment.id,
         status: 'expirado',
         valorEmCentavos: payment.valorEmCentavos,
+        valorSinalEmCentavos: payment.valorSinalEmCentavos,
+        valorCreditoAplicadoEmCentavos: payment.valorCreditoAplicadoEmCentavos,
+        creditoRestanteEmCentavos: payment.creditoRestanteEmCentavos,
         expiraEm: payment.expiraEmIso ?? payment.expiraEm,
       },
     });
@@ -733,6 +985,9 @@ async function handleGetPayment(
       pagamentoId: payment.id,
       status: payment.status,
       valorEmCentavos: payment.valorEmCentavos,
+      valorSinalEmCentavos: payment.valorSinalEmCentavos,
+      valorCreditoAplicadoEmCentavos: payment.valorCreditoAplicadoEmCentavos,
+      creditoRestanteEmCentavos: payment.creditoRestanteEmCentavos,
       qrCode: (payment.dadosCobranca as JsonMap | undefined)?.codigoPixCopiaECola,
       qrCodeBase64: (payment.dadosCobranca as JsonMap | undefined)?.qrCodeBase64,
       expiraEm: payment.expiraEmIso ?? payment.expiraEm,

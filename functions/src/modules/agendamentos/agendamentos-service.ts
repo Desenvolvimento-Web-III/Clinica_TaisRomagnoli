@@ -158,6 +158,45 @@ export async function solicitarNovoAgendamento(
   }
 
   const clienteIdAlvo = user.isAdmin && parsed.clienteId ? parsed.clienteId : user.uid;
+  let creditoSinalOrigem: Agendamento | null = null;
+  if (parsed.creditoAgendamentoId) {
+    if (clienteIdAlvo !== user.uid) {
+      throw new AgendamentoBusinessError(
+        'O crédito de sinal só pode ser usado pelo cliente proprietário.',
+        403,
+      );
+    }
+    creditoSinalOrigem = await repo.buscarPorId(parsed.creditoAgendamentoId);
+    const saldoCredito = Number(
+      creditoSinalOrigem?.creditoRestanteEmCentavos ?? creditoSinalOrigem?.valorSinalEmCentavos,
+    );
+    const creditoReservadoAte =
+      typeof creditoSinalOrigem?.creditoReservadoAte === 'string'
+        ? new Date(creditoSinalOrigem.creditoReservadoAte)
+        : null;
+    const creditoReservadoAtivo =
+      typeof creditoSinalOrigem?.creditoReservadoParaAgendamentoId === 'string' &&
+      (!creditoReservadoAte ||
+        Number.isNaN(creditoReservadoAte.getTime()) ||
+        creditoReservadoAte.getTime() > (dataReferencia ?? new Date()).getTime());
+    if (
+      !creditoSinalOrigem ||
+      creditoSinalOrigem.clienteId !== clienteIdAlvo ||
+      creditoSinalOrigem.status !== 'cancelado' ||
+      creditoSinalOrigem.classificacaoCancelamento !== 'no_prazo' ||
+      creditoSinalOrigem.sinalRetido !== false ||
+      creditoSinalOrigem.sinalPagoConfirmado !== true ||
+      creditoSinalOrigem.sinalDisponivelReagendamento !== true ||
+      creditoReservadoAtivo ||
+      !Number.isSafeInteger(saldoCredito) ||
+      saldoCredito <= 0
+    ) {
+      throw new AgendamentoBusinessError(
+        'O crédito de sinal selecionado não está mais disponível.',
+        409,
+      );
+    }
+  }
   if (clientesRepo && user.isAdmin && !parsed.clienteId) {
     throw new AgendamentoBusinessError('Selecione um cliente cadastrado para criar o agendamento.');
   }
@@ -359,6 +398,7 @@ export async function solicitarNovoAgendamento(
     metodoPagamento: parsed.metodoPagamento,
     origem: user.isAdmin ? 'presencial_admin' : 'app_cliente',
     sinalIsento: valores.sinalIsento,
+    ...(creditoSinalOrigem ? { creditoAgendamentoOrigemId: creditoSinalOrigem.id } : {}),
     ...(parsed.observacoes ? { observacoes: parsed.observacoes } : {}),
     createdAt: dataReferenciaAtual.toISOString(),
     updatedAt: dataReferenciaAtual.toISOString(),

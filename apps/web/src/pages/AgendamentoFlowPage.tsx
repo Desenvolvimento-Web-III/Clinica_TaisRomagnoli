@@ -7,6 +7,7 @@ import {
   TEMPO_RESERVA_PIX_MINUTOS,
   type HorariosFuncionamento,
   type ResultadoAvaliacaoContraindicacao,
+  type Agendamento as SharedAgendamento,
 } from '@clinica/shared';
 import { subscribeToServicesFromFirestore } from '@/features/services/service-firestore-repository';
 import type { Service } from '@/features/services/types';
@@ -33,6 +34,7 @@ import {
 } from '@/services/mercado-pago-pix-service';
 import {
   mapBackendAgendamentoToUi,
+  listarCreditosSinalDisponiveis,
   solicitarAgendamentoBackend,
 } from '@/services/agendamentos-service';
 import {
@@ -107,6 +109,9 @@ export function AgendamentoFlowPage() {
   const [pixPayment, setPixPayment] = useState<PixPaymentData | null>(null);
   const [erroPagamento, setErroPagamento] = useState<string | null>(null);
   const [criandoPagamento, setCriandoPagamento] = useState(false);
+  const [creditosSinal, setCreditosSinal] = useState<SharedAgendamento[]>([]);
+  const [creditoSelecionadoId, setCreditoSelecionadoId] = useState('');
+  const [creditoRestanteFinalEmCentavos, setCreditoRestanteFinalEmCentavos] = useState(0);
   const [remoteAvaliacaoState, setRemoteAvaliacaoState] = useState<{
     uid: string;
     avaliacao: ResultadoAvaliacaoContraindicacao;
@@ -249,9 +254,32 @@ export function AgendamentoFlowPage() {
   });
 
   const currentUserId = currentUser?.uid;
-  const concluirAgendamentoPix = useCallback(() => {
-    if (currentUserId) clearPendingPixBooking(sessionStorage, currentUserId);
-    setStep('concluido');
+  const concluirAgendamentoPix = useCallback(
+    (creditoRestanteEmCentavos = 0) => {
+      if (currentUserId) clearPendingPixBooking(sessionStorage, currentUserId);
+      setCreditoRestanteFinalEmCentavos(creditoRestanteEmCentavos);
+      setStep('concluido');
+    },
+    [currentUserId],
+  );
+
+  useEffect(() => {
+    let ativo = true;
+    void Promise.resolve().then(async () => {
+      if (!currentUserId) {
+        if (ativo) setCreditosSinal([]);
+        return;
+      }
+      try {
+        const creditos = await listarCreditosSinalDisponiveis(currentUserId);
+        if (ativo) setCreditosSinal(creditos);
+      } catch {
+        if (ativo) setCreditosSinal([]);
+      }
+    });
+    return () => {
+      ativo = false;
+    };
   }, [currentUserId]);
 
   useEffect(() => {
@@ -280,7 +308,8 @@ export function AgendamentoFlowPage() {
           return;
         }
         setPixPayment(result.dados);
-        if (result.dados.status === 'pago') concluirAgendamentoPix();
+        if (result.dados.status === 'pago')
+          concluirAgendamentoPix(result.dados.creditoRestanteEmCentavos);
       });
     return () => {
       ativo = false;
@@ -295,7 +324,8 @@ export function AgendamentoFlowPage() {
       void consultarPixMercadoPago(bookingId).then((result) => {
         if (!ativo || !result.sucesso || !result.dados) return;
         setPixPayment(result.dados);
-        if (result.dados.status === 'pago') concluirAgendamentoPix();
+        if (result.dados.status === 'pago')
+          concluirAgendamentoPix(result.dados.creditoRestanteEmCentavos);
         if (result.dados.status === 'expirado') {
           if (currentUser?.uid) clearPendingPixBooking(sessionStorage, currentUser.uid);
           setAgendamentoAguardandoPix(null);
@@ -354,6 +384,7 @@ export function AgendamentoFlowPage() {
           valorTotalEmCentavos: service.priceInCents,
           dataHoraInicio: new Date(`${dataSelecionada}T${horarioSelecionado}:00`).toISOString(),
           metodoPagamento: 'pix',
+          ...(creditoSelecionadoId ? { creditoAgendamentoId: creditoSelecionadoId } : {}),
           profissionalId: 'prof-tais-romagnoli',
           profissionalNome: 'Tais Romagnoli',
           tempoReservaMinutos: TEMPO_RESERVA_PIX_MINUTOS,
@@ -372,7 +403,8 @@ export function AgendamentoFlowPage() {
         return;
       }
       setPixPayment(paymentResult.dados);
-      if (paymentResult.dados.status === 'pago') concluirAgendamentoPix();
+      if (paymentResult.dados.status === 'pago')
+        concluirAgendamentoPix(paymentResult.dados.creditoRestanteEmCentavos);
     } finally {
       setCriandoPagamento(false);
     }
@@ -481,6 +513,12 @@ export function AgendamentoFlowPage() {
             Pagamento confirmado
           </h1>
           <p>Seu sinal foi recebido e o agendamento está confirmado.</p>
+          {creditoRestanteFinalEmCentavos > 0 && (
+            <p role="status" data-testid="credito-restante-apos-agendamento">
+              Crédito restante de {formatServicePrice(creditoRestanteFinalEmCentavos)} salvo para um
+              próximo sinal.
+            </p>
+          )}
           <Link
             className="font-semibold text-[var(--color-brand-deep)] underline"
             to="/agendamentos"
@@ -545,11 +583,24 @@ export function AgendamentoFlowPage() {
           </section>
 
           {agendamentoAguardandoPix && pixPayment?.qrCode && (
-            <PixQrCode
-              valorFormatado={formatServicePrice(pixPayment.valorEmCentavos)}
-              pixPayload={pixPayment.qrCode}
-              pagamentoExpiraEm={pixPayment.expiraEm}
-            />
+            <>
+              {Boolean(pixPayment.valorCreditoAplicadoEmCentavos) && (
+                <p
+                  role="status"
+                  data-testid="credito-aplicado-no-sinal"
+                  className="rounded-xl bg-emerald-50 p-3 text-center text-sm text-emerald-900"
+                >
+                  Crédito de {formatServicePrice(pixPayment.valorCreditoAplicadoEmCentavos ?? 0)}{' '}
+                  aplicado ao sinal. Valor restante para pagar agora:{' '}
+                  {formatServicePrice(pixPayment.valorEmCentavos)}.
+                </p>
+              )}
+              <PixQrCode
+                valorFormatado={formatServicePrice(pixPayment.valorEmCentavos)}
+                pixPayload={pixPayment.qrCode}
+                pagamentoExpiraEm={pixPayment.expiraEm}
+              />
+            </>
           )}
           {erroPagamento && (
             <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
@@ -754,6 +805,52 @@ export function AgendamentoFlowPage() {
 
           {/* Coluna Direita: Resumo Financeiro e Ações */}
           <div className="space-y-4 lg:col-span-5">
+            {creditosSinal.length > 0 && (
+              <section
+                aria-labelledby="credito-sinal-title"
+                className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm sm:p-6"
+              >
+                <h2 id="credito-sinal-title" className="text-sm font-bold text-emerald-900">
+                  Crédito de sinal disponível
+                </h2>
+                <p className="mt-1 text-xs text-emerald-800">
+                  Escolha um crédito para abater no sinal. Se sobrar saldo, ele continuará
+                  disponível.
+                </p>
+                <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-200 bg-white p-3 text-sm">
+                  <input
+                    type="radio"
+                    name="credito-sinal"
+                    data-testid="usar-credito-sinal"
+                    checked={Boolean(creditoSelecionadoId)}
+                    onChange={() => setCreditoSelecionadoId(creditosSinal[0]?.id ?? '')}
+                    className="mt-1 accent-emerald-700"
+                  />
+                  <span>
+                    <span className="block font-semibold text-[var(--color-text-primary)]">
+                      Usar crédito de{' '}
+                      {formatServicePrice(
+                        creditosSinal[0]?.creditoRestanteEmCentavos ??
+                          creditosSinal[0]?.valorSinalEmCentavos ??
+                          0,
+                      )}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-[var(--color-text-secondary)]">
+                      O desconto será aplicado ao sinal; eventual diferença será cobrada via Pix.
+                    </span>
+                  </span>
+                </label>
+                {creditoSelecionadoId && (
+                  <button
+                    type="button"
+                    className="mt-2 text-xs font-semibold text-emerald-800 underline"
+                    onClick={() => setCreditoSelecionadoId('')}
+                  >
+                    Não usar neste agendamento
+                  </button>
+                )}
+              </section>
+            )}
             {/* Card de Valores */}
             <div className="rounded-3xl border border-[var(--color-border-default)] bg-white p-5 shadow-sm sm:p-6">
               <p className="text-xs font-bold uppercase tracking-wider text-[var(--color-brand-deep)]">
