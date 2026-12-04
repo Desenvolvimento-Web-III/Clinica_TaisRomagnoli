@@ -13,7 +13,8 @@ Este documento registra decisões; não representa funcionalidades implementadas
 - O sinal poderá ser usado em reagendamento quando a antecedência for respeitada.
 - Cancelamento tardio ou falta causará perda do sinal.
 - Cliente recorrente é quem possui pelo menos dois atendimentos concluídos no mesmo mês.
-- O contato por WhatsApp será assistido, abrindo uma mensagem pronta.
+- O contato por WhatsApp para lembretes e suporte da agenda continua assistido, abrindo uma mensagem pronta.
+- Ao confirmar o pagamento Pix no backend e mudar o status do agendamento de `pendente` para `confirmado`, o sistema dispara automaticamente notificações de confirmação via webhook HTTP configurado (`WHATSAPP_WEBHOOK_URL`) para o WhatsApp do cliente (respeitando `preferenciasContato.whatsapp`) e da administradora (`configuracoes/geral.whatsapp`).
 - Notificações internas poderão ser automáticas.
 - O intervalo padrão será de 30 minutos.
 - Terças e domingos são configurações atuais, nunca valores fixos no código.

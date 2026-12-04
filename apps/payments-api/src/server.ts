@@ -25,6 +25,7 @@ import {
 } from './mercado-pago.js';
 import { getServiceSignalInCents } from './pricing.js';
 import { getBookingAfterApprovedSignal } from './booking-settlement.js';
+import { dispatchBookingConfirmedWhatsapp } from './whatsapp-notifications.js';
 import { calculateSignalCreditApplication } from './signal-credit.js';
 import { parseFirebaseServiceAccountJson } from './firebase-credentials.js';
 import {
@@ -43,11 +44,28 @@ interface ApiConfig {
   webhookUrl: string;
   allowedOrigins: Set<string>;
   port: number;
+  whatsappWebhookUrl?: string;
+  whatsappWebhookSecret?: string;
 }
 
 function requiredEnv(name: string): string {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`Variável de ambiente obrigatória ausente: ${name}`);
+  return value;
+}
+
+function optionalEnv(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
+function optionalWebhookUrl(name: string): string | undefined {
+  const value = optionalEnv(name);
+  if (!value) return undefined;
+  const parsed = new URL(value);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Variável ${name} deve usar protocolo http ou https.`);
+  }
   return value;
 }
 
@@ -63,6 +81,8 @@ function createConfig(): ApiConfig {
         .filter(Boolean),
     ),
     port: Number(process.env.PORT || 8081),
+    whatsappWebhookUrl: optionalWebhookUrl('WHATSAPP_WEBHOOK_URL'),
+    whatsappWebhookSecret: optionalEnv('WHATSAPP_WEBHOOK_SECRET'),
   };
 }
 
@@ -182,7 +202,7 @@ async function handleCreatePix(
     const expiredPaymentSnapshot = await paymentRef.get();
     const expiredPayment = expiredPaymentSnapshot.data() as JsonMap | undefined;
     if (expiredPayment) {
-      await refreshPaymentIfExpired(firestore, expiredPayment, config.accessToken);
+      await refreshPaymentIfExpired(firestore, expiredPayment, config);
     }
     const refreshedPaymentSnapshot = await paymentRef.get();
     const refreshedPayment = refreshedPaymentSnapshot.data() as JsonMap | undefined;
@@ -282,6 +302,7 @@ async function handleCreatePix(
   let creditRemainingInCents = 0;
   let coveredByCredit = false;
   let creditConflict = false;
+  let confirmedByCreditSnapshot: JsonMap | null = null;
 
   await firestore.runTransaction(async (transaction) => {
     const existing = await transaction.get(paymentRef);
@@ -377,6 +398,13 @@ async function handleCreatePix(
           ...(bookingPaymentUpdate || {}),
           updatedAt: now.toISOString(),
         });
+        if (bookingData.status === 'pendente' && bookingPaymentUpdate?.status === 'confirmado') {
+          confirmedByCreditSnapshot = {
+            ...bookingData,
+            ...bookingPaymentUpdate,
+            valorSinalPagoEmCentavos: amountInCents,
+          };
+        }
         transaction.set(paymentRef, {
           id: paymentRef.id,
           agendamentoId: bookingId,
@@ -485,6 +513,9 @@ async function handleCreatePix(
   }
 
   if (coveredByCredit) {
+    if (confirmedByCreditSnapshot) {
+      await notifyBookingConfirmedSafely(firestore, bookingId, confirmedByCreditSnapshot, config);
+    }
     sendJson(response, 200, {
       dados: {
         agendamentoId: bookingId,
@@ -696,9 +727,10 @@ async function saveProviderPayment(
   });
 }
 
-async function reconcileProviderPayment(
+export async function reconcileProviderPayment(
   firestore: Firestore,
   providerPayment: MercadoPagoPixResponse,
+  config?: Pick<ApiConfig, 'whatsappWebhookUrl' | 'whatsappWebhookSecret'>,
 ): Promise<void> {
   const bookingId = providerPayment.external_reference;
   if (!bookingId || !/^[A-Za-z0-9_-]{1,128}$/.test(bookingId)) return;
@@ -720,6 +752,7 @@ async function reconcileProviderPayment(
   }
 
   const status = mapMercadoPagoStatus(providerPayment.status);
+  let confirmedBookingSnapshot: JsonMap | null = null;
   await firestore.runTransaction(async (transaction) => {
     const currentPayment = await transaction.get(paymentRef);
     const bookingSnap = await transaction.get(bookingRef);
@@ -836,8 +869,38 @@ async function reconcileProviderPayment(
         ...(bookingPaymentUpdate || {}),
         updatedAt: new Date().toISOString(),
       });
+      if (booking.status === 'pendente' && bookingPaymentUpdate?.status === 'confirmado') {
+        confirmedBookingSnapshot = {
+          ...booking,
+          ...bookingPaymentUpdate,
+        };
+      }
     }
   });
+
+  if (confirmedBookingSnapshot) {
+    await notifyBookingConfirmedSafely(firestore, bookingId, confirmedBookingSnapshot, config);
+  }
+}
+
+async function notifyBookingConfirmedSafely(
+  firestore: Firestore,
+  bookingId: string,
+  confirmedBookingSnapshot: JsonMap,
+  config?: Pick<ApiConfig, 'whatsappWebhookUrl' | 'whatsappWebhookSecret'>,
+): Promise<void> {
+  if (!config?.whatsappWebhookUrl) return;
+  try {
+    await dispatchBookingConfirmedWhatsapp(firestore, bookingId, confirmedBookingSnapshot, {
+      webhookUrl: config.whatsappWebhookUrl,
+      webhookSecret: config.whatsappWebhookSecret,
+    });
+  } catch (error) {
+    console.warn('Erro inesperado ao disparar notificações WhatsApp pós-pagamento.', {
+      bookingId,
+      erro: error instanceof Error ? error.message : 'Erro desconhecido',
+    });
+  }
 }
 
 async function releaseExpiredBooking(firestore: Firestore, bookingId: string): Promise<boolean> {
@@ -902,7 +965,7 @@ async function releaseExpiredBooking(firestore: Firestore, bookingId: string): P
 async function refreshPaymentIfExpired(
   firestore: Firestore,
   payment: JsonMap,
-  accessToken: string,
+  config: ApiConfig,
 ): Promise<void> {
   const expiration = asExpirationDate(payment.expiraEmIso ?? payment.expiraEm);
   const mercadoPago = payment.mercadoPago as JsonMap | undefined;
@@ -917,8 +980,8 @@ async function refreshPaymentIfExpired(
   ) {
     return;
   }
-  const providerPayment = await getMercadoPagoPayment(mercadoPagoPaymentId, accessToken);
-  await reconcileProviderPayment(firestore, providerPayment);
+  const providerPayment = await getMercadoPagoPayment(mercadoPagoPaymentId, config.accessToken);
+  await reconcileProviderPayment(firestore, providerPayment, config);
 }
 
 async function handleGetPayment(
@@ -946,7 +1009,7 @@ async function handleGetPayment(
   }
   const expiration = asExpirationDate(payment.expiraEmIso ?? payment.expiraEm);
   if (expiration && expiration.getTime() <= Date.now()) {
-    await refreshPaymentIfExpired(firestore, payment, config.accessToken);
+    await refreshPaymentIfExpired(firestore, payment, config);
     const refreshedSnapshot = await firestore.collection('pagamentos').doc(`mp_${bookingId}`).get();
     payment = refreshedSnapshot.data() as JsonMap;
     if (payment.status === 'pago') {
@@ -1027,7 +1090,7 @@ async function handleWebhook(
   }
 
   const providerPayment = await getMercadoPagoPayment(dataId, config.accessToken);
-  await reconcileProviderPayment(firestore, providerPayment);
+  await reconcileProviderPayment(firestore, providerPayment, config);
   sendJson(response, 200, { ok: true });
 }
 
