@@ -946,7 +946,7 @@ export function AgendamentoFlowPage() {
                 <div className="flex items-center justify-between rounded-xl border border-[#DDD6FE] bg-[var(--color-brand-soft)] p-3.5">
                   <div>
                     <p className="text-xs font-bold text-[var(--color-brand-deep)]">
-                      Sinal de reserva
+                      Sinal de reserva (30%)
                     </p>
                     <p className="text-[11px] text-[var(--color-text-secondary)]">
                       Pago agora para confirmação

@@ -108,6 +108,15 @@ describe('agendamentos-service', () => {
     expect(ui.sinalPago).toBe(1.5);
   });
 
+  it('mapeia o valor do crédito efetivamente aplicado ao sinal', () => {
+    const ui = mapBackendAgendamentoToUi({
+      ...agendamentoMock,
+      valorCreditoAplicadoEmCentavos: 2500,
+    });
+
+    expect(ui.creditoAplicadoAoSinal).toBe(25);
+  });
+
   it('getFunctionsBaseUrl respeita a configuração Firebase e só usa emuladores quando configurados', () => {
     const projectId = environment.firebase?.projectId || 'demo-clinica-local';
     if (!environment.firebase?.projectId) {

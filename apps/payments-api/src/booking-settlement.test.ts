@@ -55,4 +55,21 @@ describe('liquidação do sinal no agendamento', () => {
       valorSinalPagoEmCentavos: 150,
     });
   });
+
+  it('registra o valor do crédito aplicado junto da confirmação do sinal', () => {
+    expect(
+      getBookingAfterApprovedSignal(
+        { status: 'pendente', valorSinalEmCentavos: 5100 },
+        undefined,
+        5100,
+        2500,
+      ),
+    ).toEqual({
+      sinalPagoConfirmado: true,
+      statusPagamento: 'pago',
+      valorSinalPagoEmCentavos: 5100,
+      valorCreditoAplicadoEmCentavos: 2500,
+      status: 'confirmado',
+    });
+  });
 });

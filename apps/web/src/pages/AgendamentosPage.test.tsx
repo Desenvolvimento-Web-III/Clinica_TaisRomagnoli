@@ -65,6 +65,7 @@ describe('AgendamentosPage', () => {
       agendamentos: [],
       sincronizadoComBackend: true,
     });
+    vi.spyOn(agendamentosService, 'listarCreditosSinalDisponiveis').mockResolvedValue([]);
     vi.spyOn(agendamentosService, 'cancelarAgendamentoBackend').mockResolvedValue({
       sucesso: true,
       dados: {
@@ -140,6 +141,59 @@ describe('AgendamentosPage', () => {
     fireEvent.click(screen.getByTestId('tab-pendente'));
     expect(screen.getByText('Drenagem Linfática Corporal')).toBeInTheDocument();
     expect(screen.queryByText('Massagem Relaxante com Óleos')).not.toBeInTheDocument();
+  });
+
+  it('mostra quanto crédito foi usado no sinal do agendamento confirmado', async () => {
+    vi.mocked(agendamentosService.carregarAgendamentos).mockResolvedValue({
+      agendamentos: [
+        {
+          ...agendamentosTeste[0]!,
+          statusPagamento: 'pago',
+          creditoAplicadoAoSinal: 15,
+        },
+      ],
+      sincronizadoComBackend: true,
+    });
+
+    await renderPage();
+
+    expect(screen.getByText('Sinal 30%:')).toBeInTheDocument();
+    expect(screen.getByText('Crédito usado no sinal:')).toBeInTheDocument();
+    expect(screen.getByText('R$ 15,00')).toBeInTheDocument();
+  });
+
+  it('mostra o saldo de crédito disponível sem precisar iniciar outro agendamento', async () => {
+    vi.mocked(agendamentosService.listarCreditosSinalDisponiveis).mockResolvedValue([
+      {
+        id: 'ag-credito-1',
+        clienteId: 'user-1',
+        clienteNome: 'Maria Silva',
+        servicoId: 'serv-1',
+        servicoNome: 'Massagem Relaxante',
+        duracaoMinutos: 60,
+        valorTotalEmCentavos: 15000,
+        valorSinalEmCentavos: 4500,
+        saldoRestanteEmCentavos: 10500,
+        dataHoraInicio: dataFuturaTeste.toISOString(),
+        dataHoraFim: dataSeguinteTeste.toISOString(),
+        intervaloAposMinutos: 30,
+        profissionalId: 'prof-1',
+        profissionalNome: 'Tais Romagnoli',
+        status: 'cancelado',
+        metodoPagamento: 'pix',
+        origem: 'app_cliente',
+        sinalIsento: false,
+        sinalDisponivelReagendamento: true,
+        creditoRestanteEmCentavos: 2500,
+        createdAt: dataFuturaTeste.toISOString(),
+        updatedAt: dataFuturaTeste.toISOString(),
+      },
+    ]);
+
+    await renderPage();
+
+    expect(screen.getByTestId('credito-disponivel-resumo')).toHaveTextContent('R$ 25,00');
+    expect(screen.getByText('Crédito disponível para o próximo sinal')).toBeInTheDocument();
   });
 
   it('oculta cancelados, pagamentos expirados e atendimentos de dias anteriores', async () => {
