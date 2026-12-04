@@ -52,6 +52,12 @@ export function mapBackendAgendamentoToUi(item: SharedAgendamento): UiAgendament
       ? 'pago'
       : (item.statusPagamento ?? 'pendente');
   const sinalPago = statusPagamento === 'pago' && !item.sinalIsento;
+  const reservaExpiraEm =
+    typeof item.reservaExpiraEm === 'string'
+      ? item.reservaExpiraEm
+      : item.reservaExpiraEm && typeof item.reservaExpiraEm.toMillis === 'function'
+        ? new Date(item.reservaExpiraEm.toMillis()).toISOString()
+        : undefined;
 
   return {
     id: item.id,
@@ -64,6 +70,7 @@ export function mapBackendAgendamentoToUi(item: SharedAgendamento): UiAgendament
     profissionalId: item.profissionalId,
     profissionalNome: item.profissionalNome || 'Tais Romagnoli',
     dataHoraIso: item.dataHoraInicio,
+    reservaExpiraEm,
     dataFormatada: `${diaSemana}, ${dia} ${mes}`,
     horarioFormatado: `${horaInicio} - ${horaFim}`,
     valorTotal: item.valorTotalEmCentavos / 100,

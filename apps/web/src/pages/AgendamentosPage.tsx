@@ -5,11 +5,13 @@ import { useOptionalAuth } from '@/features/auth/auth-context';
 import { AgendamentoCard } from '@/features/agendamentos/components/AgendamentoCard';
 import { AgendamentoDetalhesModal } from '@/features/agendamentos/components/AgendamentoDetalhesModal';
 import { CancelModal } from '@/features/agendamentos/components/CancelModal';
+import { isPendingPaymentExpired } from '@/features/agendamentos/utils/pending-payment-deadline';
 import {
   carregarAgendamentos,
   cancelarAgendamentoBackend,
   listarCreditosSinalDisponiveis,
 } from '@/services/agendamentos-service';
+import { savePendingPixBooking } from '@/services/pending-pix-booking';
 import type { Agendamento, StatusAgendamento } from '@/features/agendamentos/types/agendamento';
 
 type FiltroTab = 'todos' | StatusAgendamento;
@@ -35,6 +37,7 @@ interface AgendamentosPageContentProps {
 function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
   const navigate = useNavigate();
   const [agendamentos, setAgendamentos] = useState<Agendamento[]>([]);
+  const [agoraMs, setAgoraMs] = useState(() => Date.now());
   const [creditoDisponivelEmCentavos, setCreditoDisponivelEmCentavos] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -44,6 +47,11 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
   const [agendamentoParaDetalhes, setAgendamentoParaDetalhes] = useState<Agendamento | null>(null);
   const [detalhesModalOpen, setDetalhesModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setAgoraMs(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     let ativo = true;
@@ -107,10 +115,11 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
     );
   };
 
-  const hoje = new Date();
+  const hoje = new Date(agoraMs);
   const inicioHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
   const agendamentosVisiveis = agendamentos.filter((item) => {
     if (item.status === 'cancelado' || item.statusPagamento === 'expirado') return false;
+    if (isPendingPaymentExpired(item, agoraMs)) return false;
     const dataAgendamento = new Date(item.dataHoraIso);
     if (Number.isNaN(dataAgendamento.getTime())) return false;
     dataAgendamento.setHours(0, 0, 0, 0);
@@ -288,6 +297,11 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
                   setModalOpen(true);
                 }}
                 onReagendarClick={(item) => navigate(`/agendamentos/reagendar/${item.id}`)}
+                onPagarSinalClick={(item) => {
+                  if (!userId || !item.servicoId) return;
+                  savePendingPixBooking(sessionStorage, userId, item);
+                  navigate(`/agendar/${encodeURIComponent(item.servicoId)}`);
+                }}
               />
             ))}
           </div>

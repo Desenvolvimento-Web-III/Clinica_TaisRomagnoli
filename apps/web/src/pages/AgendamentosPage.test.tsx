@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
 import type { Agendamento } from '@/features/agendamentos/types/agendamento';
 import * as agendamentosService from '@/services/agendamentos-service';
@@ -52,6 +52,11 @@ const agendamentosTeste: Agendamento[] = [
     status: 'pendente',
   },
 ];
+
+function CurrentPathDisplay() {
+  const location = useLocation();
+  return <output data-testid="current-path">{location.pathname}</output>;
+}
 
 describe('AgendamentosPage', () => {
   beforeEach(() => {
@@ -194,6 +199,46 @@ describe('AgendamentosPage', () => {
 
     expect(screen.getByTestId('credito-disponivel-resumo')).toHaveTextContent('R$ 25,00');
     expect(screen.getByText('Crédito disponível para o próximo sinal')).toBeInTheDocument();
+  });
+
+  it('abre o pagamento do agendamento pendente e guarda a reserva para retomá-la', async () => {
+    vi.mocked(agendamentosService.carregarAgendamentos).mockResolvedValue({
+      agendamentos: agendamentosTeste,
+      sincronizadoComBackend: true,
+    });
+    render(
+      <MemoryRouter initialEntries={['/agendamentos']}>
+        <AgendamentosPage />
+        <CurrentPathDisplay />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Meus Agendamentos' });
+
+    fireEvent.click(screen.getByTestId('pagar-sinal-button-ag-102'));
+
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/agendar/serv-2');
+    expect(JSON.parse(sessionStorage.getItem('clinica:pending-pix:user-1') ?? '{}')).toMatchObject({
+      id: 'ag-102',
+      servicoId: 'serv-2',
+    });
+  });
+
+  it('esconde o cartão de sinal pendente quando a sessão já começou', async () => {
+    vi.mocked(agendamentosService.carregarAgendamentos).mockResolvedValue({
+      agendamentos: [
+        {
+          ...agendamentosTeste[0]!,
+          status: 'pendente',
+          dataHoraIso: new Date(Date.now() - 1_000).toISOString(),
+          reservaExpiraEm: new Date(Date.now() + 60_000).toISOString(),
+        },
+      ],
+      sincronizadoComBackend: true,
+    });
+
+    await renderPage();
+
+    expect(screen.queryByTestId('agendamento-card-ag-101')).not.toBeInTheDocument();
   });
 
   it('oculta cancelados, pagamentos expirados e atendimentos de dias anteriores', async () => {
