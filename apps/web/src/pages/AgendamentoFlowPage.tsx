@@ -276,6 +276,15 @@ export function AgendamentoFlowPage() {
     : { sinalInCents: 0, saldoInCents: 0 };
   const valorSinalReais = valoresSinal.sinalInCents / 100;
   const saldoRestanteReais = valoresSinal.saldoInCents / 100;
+  const creditoSelecionado = creditosSinal.find((credito) => credito.id === creditoSelecionadoId);
+  const saldoCreditoSelecionado = Number(
+    creditoSelecionado?.creditoRestanteEmCentavos ?? creditoSelecionado?.valorSinalEmCentavos ?? 0,
+  );
+  const creditoAplicadoEmCentavos = creditoSelecionado
+    ? Math.min(valoresSinal.sinalInCents, Math.max(0, saldoCreditoSelecionado))
+    : 0;
+  const valorPendenteSinalEmCentavos = valoresSinal.sinalInCents - creditoAplicadoEmCentavos;
+  const creditoCobreSinal = Boolean(creditoSelecionado && valorPendenteSinalEmCentavos === 0);
   const dataFormatadaTexto = new Date(`${dataSelecionada}T12:00:00`).toLocaleDateString('pt-BR', {
     weekday: 'long',
     day: '2-digit',
@@ -402,6 +411,18 @@ export function AgendamentoFlowPage() {
       setErroPagamento('Entre na sua conta para continuar com o agendamento.');
       return;
     }
+    if (
+      agendamentoAguardandoPix &&
+      creditoSelecionadoId &&
+      agendamentoAguardandoPix.creditoAgendamentoOrigemId !== creditoSelecionadoId
+    ) {
+      setPixPayment(null);
+      setErroPagamento(
+        'Esta reserva já foi iniciada sem esse crédito. O Pix anterior continua válido; para usar o crédito, escolha outro horário e crie uma nova reserva.',
+      );
+      setStep('pagamento');
+      return;
+    }
     if (!(await verificarCpfPerfilParaPix())) {
       setErroPagamento('Adicione um CPF válido ao seu perfil antes de gerar o Pix.');
       return;
@@ -434,6 +455,12 @@ export function AgendamentoFlowPage() {
       const paymentResult = await solicitarPixMercadoPago(booking.id);
       if (!paymentResult.sucesso || !paymentResult.dados) {
         setErroPagamento(paymentResult.erro || 'Não foi possível gerar o Pix.');
+        return;
+      }
+      if (creditoCobreSinal && paymentResult.dados.status !== 'pago') {
+        setErroPagamento(
+          'A API não confirmou a quitação integral do sinal com o crédito. O agendamento ainda não foi confirmado; revise o crédito antes de tentar novamente.',
+        );
         return;
       }
       setPixPayment(paymentResult.dados);
@@ -929,6 +956,27 @@ export function AgendamentoFlowPage() {
                   </span>
                 </div>
 
+                {creditoAplicadoEmCentavos > 0 && (
+                  <div
+                    data-testid="resumo-credito-sinal"
+                    className="flex items-center justify-between text-sm text-emerald-800"
+                  >
+                    <span>Crédito aplicado ao sinal:</span>
+                    <span className="font-bold">
+                      − {formatServicePrice(creditoAplicadoEmCentavos)}
+                    </span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">
+                  <span>
+                    {creditoCobreSinal ? 'Sinal coberto pelo crédito:' : 'Valor a pagar agora:'}
+                  </span>
+                  <span data-testid="valor-sinal-apos-credito" className="font-bold">
+                    {formatServicePrice(valorPendenteSinalEmCentavos)}
+                  </span>
+                </div>
+
                 <div className="flex items-center justify-between pt-1 text-xs text-[var(--color-text-secondary)]">
                   <span>Saldo a acertar no atendimento:</span>
                   <span className="font-bold text-[var(--color-text-primary)]">
@@ -940,13 +988,39 @@ export function AgendamentoFlowPage() {
 
             {/* Ações Inferiores */}
             <div className="flex flex-col gap-3 pt-2">
+              {erroPagamento && (
+                <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
+                  {erroPagamento}{' '}
+                  {erroPagamento.toLowerCase().includes('cpf') && (
+                    <Link
+                      className="font-semibold underline"
+                      to="/perfil"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Abrir perfil
+                    </Link>
+                  )}
+                </p>
+              )}
               <button
                 type="button"
                 data-testid="avancar-pagamento-btn"
-                onClick={() => setStep('pagamento')}
+                disabled={criandoPagamento}
+                onClick={() => {
+                  if (creditoCobreSinal) {
+                    void handleFinalizarPix();
+                    return;
+                  }
+                  setStep('pagamento');
+                }}
                 className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-[var(--color-brand-strong)] px-6 py-3.5 text-sm font-bold text-white shadow-md transition-all hover:bg-[var(--color-brand-deep)] active:scale-[0.98]"
               >
-                Avançar para Pagamento
+                {criandoPagamento
+                  ? 'Confirmando com crédito…'
+                  : creditoCobreSinal
+                    ? 'Confirmar agendamento com crédito'
+                    : 'Avançar para Pagamento'}
               </button>
 
               <button

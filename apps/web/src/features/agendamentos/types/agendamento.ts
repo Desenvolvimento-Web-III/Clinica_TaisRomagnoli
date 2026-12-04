@@ -5,6 +5,7 @@ export interface Agendamento {
   id: string;
   clienteId?: string;
   servicoId?: string;
+  creditoAgendamentoOrigemId?: string;
   servicoNome: string;
   servicoCategoria: string;
   duracaoMinutos: number;

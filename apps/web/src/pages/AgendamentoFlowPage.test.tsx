@@ -372,6 +372,132 @@ describe('AgendamentoFlowPage', () => {
     );
   });
 
+  it('confirma diretamente quando o crédito cobre todo o sinal, sem abrir a tela do Pix', async () => {
+    mockUseOptionalAuth.mockReturnValue({
+      currentUser: { uid: 'cli-1', displayName: 'Mariana Souza' },
+    });
+    vi.spyOn(agendamentosService, 'listarCreditosSinalDisponiveis').mockResolvedValue([
+      {
+        ...agendamentoSalvoMock,
+        id: 'ag-credito-disponivel',
+        status: 'cancelado',
+        classificacaoCancelamento: 'no_prazo',
+        sinalRetido: false,
+        sinalPagoConfirmado: true,
+        sinalDisponivelReagendamento: true,
+        creditoRestanteEmCentavos: agendamentoSalvoMock.valorSinalEmCentavos,
+      },
+    ]);
+    const spySolicitar = vi
+      .spyOn(agendamentosService, 'solicitarAgendamentoBackend')
+      .mockResolvedValue({ sucesso: true, dados: agendamentoSalvoMock });
+    vi.spyOn(mercadoPagoService, 'solicitarPixMercadoPago').mockResolvedValue({
+      sucesso: true,
+      dados: {
+        agendamentoId: agendamentoSalvoMock.id,
+        pagamentoId: 'mp_ag-salvo-no-firestore',
+        status: 'pago',
+        valorEmCentavos: 0,
+        valorCreditoAplicadoEmCentavos: agendamentoSalvoMock.valorSinalEmCentavos,
+        creditoRestanteEmCentavos: 0,
+      },
+    });
+
+    await renderFlow('/agendar/massagem-relaxante');
+
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+    fireEvent.click(await screen.findByTestId('usar-credito-sinal'));
+    expect(screen.getByTestId('valor-sinal-apos-credito')).toHaveTextContent('R$ 0,00');
+    fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
+
+    expect(await screen.findByTestId('pagina-confirmacao-concluido')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Pagamento do sinal' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pix-copia-cola-container')).not.toBeInTheDocument();
+    expect(spySolicitar).toHaveBeenCalledWith(
+      expect.objectContaining({ creditoAgendamentoId: 'ag-credito-disponivel' }),
+    );
+  });
+
+  it('não mostra a tela nem o QR Pix se a API não confirmar o crédito integral', async () => {
+    mockUseOptionalAuth.mockReturnValue({
+      currentUser: { uid: 'cli-1', displayName: 'Mariana Souza' },
+    });
+    vi.spyOn(agendamentosService, 'listarCreditosSinalDisponiveis').mockResolvedValue([
+      {
+        ...agendamentoSalvoMock,
+        id: 'ag-credito-disponivel',
+        status: 'cancelado',
+        classificacaoCancelamento: 'no_prazo',
+        sinalRetido: false,
+        sinalPagoConfirmado: true,
+        sinalDisponivelReagendamento: true,
+        creditoRestanteEmCentavos: agendamentoSalvoMock.valorSinalEmCentavos,
+      },
+    ]);
+    vi.spyOn(agendamentosService, 'solicitarAgendamentoBackend').mockResolvedValue({
+      sucesso: true,
+      dados: agendamentoSalvoMock,
+    });
+    vi.spyOn(mercadoPagoService, 'solicitarPixMercadoPago').mockResolvedValue({
+      sucesso: true,
+      dados: {
+        agendamentoId: agendamentoSalvoMock.id,
+        pagamentoId: 'mp_ag-salvo-no-firestore',
+        status: 'pendente',
+        valorEmCentavos: agendamentoSalvoMock.valorSinalEmCentavos,
+        qrCode: 'pix-que-nao-deve-ser-exibido',
+      },
+    });
+
+    await renderFlow('/agendar/massagem-relaxante');
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+    fireEvent.click(await screen.findByTestId('usar-credito-sinal'));
+    fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /não confirmou a quitação integral do sinal/i,
+    );
+    expect(screen.queryByRole('heading', { name: 'Pagamento do sinal' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pix-copia-cola-container')).not.toBeInTheDocument();
+  });
+
+  it('não reutiliza Pix existente quando o cliente volta e seleciona um crédito', async () => {
+    mockUseOptionalAuth.mockReturnValue({
+      currentUser: { uid: 'cli-1', displayName: 'Mariana Souza' },
+    });
+    vi.spyOn(agendamentosService, 'listarCreditosSinalDisponiveis').mockResolvedValue([
+      {
+        ...agendamentoSalvoMock,
+        id: 'ag-credito-disponivel',
+        status: 'cancelado',
+        classificacaoCancelamento: 'no_prazo',
+        sinalRetido: false,
+        sinalPagoConfirmado: true,
+        sinalDisponivelReagendamento: true,
+        creditoRestanteEmCentavos: agendamentoSalvoMock.valorSinalEmCentavos,
+      },
+    ]);
+    vi.spyOn(agendamentosService, 'solicitarAgendamentoBackend').mockResolvedValue({
+      sucesso: true,
+      dados: agendamentoSalvoMock,
+    });
+
+    await renderFlow('/agendar/massagem-relaxante');
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+    fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
+    fireEvent.click(screen.getByTestId('finalizar-agendamento-btn'));
+    expect(await screen.findByTestId('pix-copia-cola-container')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('voltar-confirmacao-btn'));
+    fireEvent.click(await screen.findByTestId('usar-credito-sinal'));
+    fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /reserva já foi iniciada sem esse crédito/i,
+    );
+    expect(screen.queryByTestId('pix-copia-cola-container')).not.toBeInTheDocument();
+    expect(mercadoPagoService.solicitarPixMercadoPago).toHaveBeenCalledTimes(1);
+  });
+
   it('não conclui o agendamento de visitante sem salvar no backend', async () => {
     mockUseOptionalAuth.mockReturnValue(null);
     await renderFlow('/agendar/massagem-relaxante');
