@@ -373,5 +373,56 @@ describe('disponibilidade-horarios', () => {
       // O horário das 10:00 foi liberado e está disponível novamente
       expect(horarios).toContain('10:00');
     });
+
+    it('bloqueia o horário local correto (11:00 BRT) quando o agendamento está salvo em UTC (14:00Z)', () => {
+      // 2026-12-08 (Terça-feira) configurada como dia ativo das 08:00 às 18:00
+      const configTercaAtiva = {
+        ...CONFIGURACAO_HORARIOS_PADRAO,
+        dias: CONFIGURACAO_HORARIOS_PADRAO.dias.map((d) =>
+          d.dia === 2
+            ? {
+                ...d,
+                ativo: true,
+                turnos: [{ inicio: '08:00', fim: '18:00' }],
+                intervalosManutencao: [],
+              }
+            : d,
+        ),
+      };
+
+      // Reiki (40 min) agendado para 11:00 BRT = 14:00:00.000Z até 14:40:00.000Z (+ 30 min = 15:10Z)
+      const agendamentosExistentes = [
+        {
+          id: 'ag-reiki-11h-brt',
+          dataHoraInicio: '2026-12-08T14:00:00.000Z',
+          dataHoraFim: '2026-12-08T14:40:00.000Z',
+          intervaloAposMinutos: 30,
+          status: 'confirmado',
+        },
+      ];
+
+      const slots = gerarHorariosDisponiveis({
+        data: '2026-12-08',
+        duracaoMinutos: 40,
+        intervaloMinutos: 30,
+        configuracaoHorarios: configTercaAtiva,
+        agendamentosExistentes,
+        fusoHorarioOffset: '-03:00',
+      });
+
+      const horarios = slots.map((s) => s.horaInicio);
+
+      // 11:00 BRT e horários vizinhos afetados pela duração + 30 min de intervalo ficam bloqueados
+      expect(horarios).not.toContain('10:00');
+      expect(horarios).not.toContain('10:30');
+      expect(horarios).not.toContain('11:00');
+      expect(horarios).not.toContain('11:30');
+      expect(horarios).not.toContain('12:00');
+
+      // 09:30 e 12:30+ (inclusive 14:00 BRT) permanecem disponíveis
+      expect(horarios).toContain('09:30');
+      expect(horarios).toContain('12:30');
+      expect(horarios).toContain('14:00');
+    });
   });
 });

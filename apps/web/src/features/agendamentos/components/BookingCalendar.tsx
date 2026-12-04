@@ -4,6 +4,7 @@ interface BookingCalendarProps {
   dataSelecionada: string; // ISO 'YYYY-MM-DD'
   horarioSelecionado: string; // 'HH:mm'
   horariosDisponiveis?: string[] | null;
+  horariosGradeDia?: string[] | null;
   horariosCarregando?: boolean;
   diasLotados?: string[];
   diasAtivosClinica?: number[];
@@ -32,6 +33,7 @@ export function BookingCalendar({
   dataSelecionada,
   horarioSelecionado,
   horariosDisponiveis,
+  horariosGradeDia,
   horariosCarregando = false,
   diasLotados,
   diasAtivosClinica,
@@ -168,14 +170,29 @@ export function BookingCalendar({
   // Horários disponíveis filtrando horários passados caso a data seja hoje
   const horariosDisponiveisFiltrados = useMemo(() => {
     const lista =
-      horariosDisponiveis !== undefined && horariosDisponiveis !== null
-        ? horariosDisponiveis
-        : [];
+      horariosDisponiveis !== undefined && horariosDisponiveis !== null ? horariosDisponiveis : [];
     if (dataSelecionada === hojeIso) {
       return lista.filter((h) => h > horaMinutoAtual);
     }
     return lista;
   }, [horariosDisponiveis, dataSelecionada, hojeIso, horaMinutoAtual]);
+
+  const horariosDisponiveisSet = useMemo(
+    () => new Set(horariosDisponiveisFiltrados),
+    [horariosDisponiveisFiltrados],
+  );
+
+  // Grade completa do dia (disponíveis + ocupados/bloqueados), filtrando horários já passados hoje
+  const horariosGradeFiltrados = useMemo(() => {
+    const base =
+      horariosGradeDia && horariosGradeDia.length > 0
+        ? Array.from(new Set([...horariosGradeDia, ...horariosDisponiveisFiltrados])).sort()
+        : horariosDisponiveisFiltrados;
+    if (dataSelecionada === hojeIso) {
+      return base.filter((h) => h > horaMinutoAtual);
+    }
+    return base;
+  }, [horariosGradeDia, horariosDisponiveisFiltrados, dataSelecionada, hojeIso, horaMinutoAtual]);
 
   // Auto-seleciona o primeiro horário disponível válido caso o horário atual não esteja disponível
   useEffect(() => {
@@ -183,6 +200,8 @@ export function BookingCalendar({
       if (!horariosDisponiveisFiltrados.includes(horarioSelecionado)) {
         onSelectHorario(horariosDisponiveisFiltrados[0]!);
       }
+    } else if (horarioSelecionado) {
+      onSelectHorario('');
     }
   }, [horariosDisponiveisFiltrados, horarioSelecionado, onSelectHorario]);
 
@@ -353,11 +372,13 @@ export function BookingCalendar({
                     onChange={(e) => setAnoAtual(Number(e.target.value))}
                     className="rounded-xl border border-[var(--color-border-default)] bg-white px-3 py-1.5 text-xs font-bold text-[var(--color-text-primary)] shadow-sm focus:border-[var(--color-brand-primary)] focus:outline-none"
                   >
-                    {Array.from({ length: 7 }, (_, index) => new Date().getFullYear() + index).map((ano) => (
-                      <option key={ano} value={ano}>
-                        {ano}
-                      </option>
-                    ))}
+                    {Array.from({ length: 7 }, (_, index) => new Date().getFullYear() + index).map(
+                      (ano) => (
+                        <option key={ano} value={ano}>
+                          {ano}
+                        </option>
+                      ),
+                    )}
                   </select>
                 </div>
 
@@ -496,26 +517,49 @@ export function BookingCalendar({
                       <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-canvas-neutral)] p-3 text-center text-xs font-medium text-[var(--color-text-secondary)]">
                         Consultando horários disponíveis...
                       </div>
-                    ) : horariosDisponiveisFiltrados.length > 0 ? (
-                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                        {horariosDisponiveisFiltrados.map((hora) => {
-                          const isSelected = hora === horarioSelecionado;
-                          return (
-                            <button
-                              key={hora}
-                              type="button"
-                              data-testid={`slot-hora-${hora}`}
-                              onClick={() => onSelectHorario(hora)}
-                              className={`inline-flex min-h-10 items-center justify-center rounded-xl px-2 py-1 text-xs font-semibold transition-all ${
-                                isSelected
-                                  ? 'bg-[var(--color-brand-strong)] text-white shadow-sm'
-                                  : 'bg-[var(--color-canvas-neutral)] text-[var(--color-text-primary)] border border-[var(--color-border-default)] hover:border-[var(--color-brand-primary)] hover:text-[var(--color-brand-deep)]'
-                              }`}
-                            >
-                              {hora}
-                            </button>
-                          );
-                        })}
+                    ) : horariosGradeFiltrados.length > 0 ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                          {horariosGradeFiltrados.map((hora) => {
+                            const isDisponivel = horariosDisponiveisSet.has(hora);
+                            const isSelected = isDisponivel && hora === horarioSelecionado;
+                            return (
+                              <button
+                                key={hora}
+                                type="button"
+                                disabled={!isDisponivel}
+                                aria-disabled={!isDisponivel}
+                                title={
+                                  isDisponivel
+                                    ? undefined
+                                    : 'Horário indisponível (já agendado ou bloqueado)'
+                                }
+                                data-testid={
+                                  isDisponivel
+                                    ? `slot-hora-${hora}`
+                                    : `slot-hora-indisponivel-${hora}`
+                                }
+                                onClick={() => {
+                                  if (isDisponivel) onSelectHorario(hora);
+                                }}
+                                className={`inline-flex min-h-10 items-center justify-center rounded-xl px-2 py-1 text-xs font-semibold transition-all ${
+                                  !isDisponivel
+                                    ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 line-through opacity-70'
+                                    : isSelected
+                                      ? 'bg-[var(--color-brand-strong)] text-white shadow-sm'
+                                      : 'bg-[var(--color-canvas-neutral)] text-[var(--color-text-primary)] border border-[var(--color-border-default)] hover:border-[var(--color-brand-primary)] hover:text-[var(--color-brand-deep)]'
+                                }`}
+                              >
+                                {hora}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {horariosDisponiveisFiltrados.length === 0 && (
+                          <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-canvas-neutral)] p-3 text-center text-xs font-medium text-[var(--color-text-secondary)]">
+                            Nenhum horário disponível para a data selecionada.
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-canvas-neutral)] p-3 text-center text-xs font-medium text-[var(--color-text-secondary)]">

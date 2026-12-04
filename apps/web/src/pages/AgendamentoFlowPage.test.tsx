@@ -594,4 +594,18 @@ describe('AgendamentoFlowPage', () => {
     fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
     expect(await screen.findByText('Confirmação do Agendamento')).toBeInTheDocument();
   });
+
+  it('exibe como desativados no calendário os horários ocupados por outros agendamentos', async () => {
+    vi.spyOn(horariosService, 'consultarHorariosDisponiveis').mockResolvedValue([
+      '09:00',
+      '09:30',
+      '14:00',
+    ]);
+
+    await renderFlow('/agendar/massagem-relaxante');
+
+    const slotOcupado = await screen.findByTestId('slot-hora-indisponivel-11:00');
+    expect(slotOcupado).toBeDisabled();
+    expect(screen.getByTestId('slot-hora-09:00')).toBeEnabled();
+  });
 });

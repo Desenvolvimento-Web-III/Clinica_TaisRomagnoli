@@ -3,6 +3,7 @@ import { Link, useParams, useNavigate } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
 import {
   avaliarBloqueioContraindicacao,
+  gerarHorariosDisponiveis,
   isFichaAnamneseCompleta,
   TEMPO_RESERVA_PIX_MINUTOS,
   type HorariosFuncionamento,
@@ -203,8 +204,21 @@ export function AgendamentoFlowPage() {
     return null;
   }, [currentUser?.uid, remoteAvaliacaoState]);
 
+  const [disponibilidadeRefreshKey, setDisponibilidadeRefreshKey] = useState(0);
   const duracaoAtual = servicoAtual?.durationMinutes ?? 0;
-  const horariosQueryKey = `${dataSelecionada}|${selectedServiceId}|${duracaoAtual}`;
+  const horariosQueryKey = `${dataSelecionada}|${selectedServiceId}|${duracaoAtual}|${disponibilidadeRefreshKey}`;
+
+  const horariosGradeDia = useMemo(() => {
+    if (!dataSelecionada || !duracaoAtual || !configuracaoHorariosCarregada) {
+      return [];
+    }
+    return gerarHorariosDisponiveis({
+      data: dataSelecionada,
+      duracaoMinutos: duracaoAtual,
+      intervaloMinutos: configuracaoHorarios.intervaloPadraoMinutos,
+      configuracaoHorarios,
+    }).map((slot) => slot.horaInicio);
+  }, [dataSelecionada, duracaoAtual, configuracaoHorarios, configuracaoHorariosCarregada]);
 
   useEffect(() => {
     let ativo = true;
@@ -391,6 +405,7 @@ export function AgendamentoFlowPage() {
         });
         if (!bookingResult.sucesso || !bookingResult.dados) {
           setErroPagamento(bookingResult.erro || 'Não foi possível reservar este horário.');
+          setDisponibilidadeRefreshKey((k) => k + 1);
           return;
         }
         booking = mapBackendAgendamentoToUi(bookingResult.dados);
@@ -469,6 +484,7 @@ export function AgendamentoFlowPage() {
           dataSelecionada={dataSelecionada}
           horarioSelecionado={horarioSelecionado}
           horariosDisponiveis={horariosDisponiveis}
+          horariosGradeDia={horariosGradeDia}
           horariosCarregando={horariosCarregando}
           diasAtivosClinica={configuracaoHorarios.dias
             .filter((dia) => dia.ativo && dia.turnos.length > 0)

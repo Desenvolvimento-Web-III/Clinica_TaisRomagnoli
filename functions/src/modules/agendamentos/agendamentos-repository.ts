@@ -106,7 +106,7 @@ export class FirestoreAgendamentosRepository implements AgendamentosRepository {
     dataYmd: string,
   ): Promise<Agendamento[]> {
     const startOfDay = `${dataYmd}T00:00:00.000Z`;
-    const endOfDay = `${dataYmd}T23:59:59.999Z`;
+    const endOfDay = new Date(`${dataYmd}T23:59:59.999-03:00`).toISOString();
 
     const query = this.collection
       .where('profissionalId', '==', profissionalId)
