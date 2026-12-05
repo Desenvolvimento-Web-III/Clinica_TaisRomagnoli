@@ -1,37 +1,6 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import {
-  getIdTokenResult,
-  GoogleAuthProvider,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  type UserCredential,
-} from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { z } from 'zod';
+import { Link } from 'react-router-dom';
 import { AuthLayout } from '@/components/ui/AuthLayout';
-import { auth, db } from '@/lib/firebase';
-import { obterFichaAnamneseApi } from '@/services/anamnese-service';
-import { fichaAnamneseSchema } from '@/features/anamnese/schemas/anamnese-schema';
-import { getFirebaseErrorCode } from '@/lib/firebase-error';
-import { isAdministratorEmail } from '@/routes/admin-access';
-import {
-  clearSessionTerminatedReason,
-  getSessionTerminatedReason,
-  iniciarSessaoUnicaNoBackend,
-  MENSAGEM_DESCONEXAO_OUTRO_DISPOSITIVO,
-  MOTIVO_OUTRO_DISPOSITIVO,
-} from '@/services/sessoes-service';
-
-const loginSchema = z.object({
-  email: z.string().min(1, 'O e-mail é obrigatório').email('Insira um e-mail válido'),
-  senha: z
-    .string()
-    .min(1, 'A senha é obrigatória')
-    .min(6, 'A senha deve ter pelo menos 6 caracteres'),
-});
-
-type LoginFormData = z.infer<typeof loginSchema>;
+import { useLoginController } from '@/hooks/useLoginController';
 
 function FieldIcon({ kind }: Readonly<{ kind: 'email' | 'password' }>) {
   return (
@@ -61,197 +30,18 @@ function FieldIcon({ kind }: Readonly<{ kind: 'email' | 'password' }>) {
 }
 
 export function LoginPage() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [formData, setFormData] = useState<LoginFormData>({ email: '', senha: '' });
-  const [errors, setErrors] = useState<Partial<Record<keyof LoginFormData, string>>>({});
-  const [generalError, setGeneralError] = useState<string | null>(null);
-  const [sessionWarning] = useState<string | null>(() => {
-    const reason = getSessionTerminatedReason();
-    if (reason === MOTIVO_OUTRO_DISPOSITIVO) {
-      clearSessionTerminatedReason();
-      return MENSAGEM_DESCONEXAO_OUTRO_DISPOSITIVO;
-    }
-    return null;
-  });
-  const [loading, setLoading] = useState(false);
-  const [showSenha, setShowSenha] = useState(false);
-
-  const finishLogin = async (credential: UserCredential, fallbackEmail?: string) => {
-    const user = credential?.user;
-    const email = user?.email?.trim() || fallbackEmail?.trim() || '';
-
-    if (user && typeof user.getIdToken === 'function') {
-      try {
-        const token = await user.getIdToken();
-        await iniciarSessaoUnicaNoBackend(token);
-      } catch (sessError) {
-        console.warn('Aviso: falha não bloqueante ao registrar sessão única no login:', sessError);
-      }
-    }
-
-    let isAdmin = isAdministratorEmail(email);
-    if (user) {
-      try {
-        const tokenResult = await getIdTokenResult(user);
-        isAdmin =
-          tokenResult.claims.role === 'admin' || tokenResult.claims.admin === true || isAdmin;
-      } catch {
-        // Mantém a verificação existente baseada no e-mail quando não for possível ler as claims.
-      }
-    }
-
-    // O perfil é necessário para que as regras permitam criar agendamentos. Contas admin
-    // não são adicionadas à coleção de clientes.
-    let requiresProfile = Boolean(user && !isAdmin);
-    if (user && !isAdmin && db) {
-      try {
-        const clientRef = doc(db, 'clientes', user.uid);
-        const clientSnapshot = await getDoc(clientRef);
-        if (!clientSnapshot.exists()) {
-          requiresProfile = true;
-          await setDoc(clientRef, {
-            uid: user.uid,
-            nome: user.displayName?.trim() || 'Cliente Google',
-            ...(email ? { email } : {}),
-            role: 'cliente',
-            status: 'ativo',
-            createdAt: new Date().toISOString(),
-          });
-        } else {
-          const clientData = clientSnapshot.data();
-          requiresProfile = !String(clientData.telefone ?? '').replace(/\D/g, '').match(/^\d{10,11}$/);
-        }
-
-        const ficha = await obterFichaAnamneseApi(user.uid);
-        requiresProfile ||= !(
-          ficha.sucesso && ficha.dados && fichaAnamneseSchema.safeParse(ficha.dados).success
-        );
-      } catch {
-        // Não invalida o login por uma falha temporária ao consultar o perfil.
-        requiresProfile = true;
-      }
-    }
-
-    const fromPath = (location.state as { from?: { pathname?: string } })?.from?.pathname;
-    const target = isAdmin
-      ? fromPath && fromPath.startsWith('/admin')
-        ? fromPath
-        : '/admin'
-      : requiresProfile
-        ? '/perfil'
-        : fromPath && fromPath !== '/login'
-        ? fromPath
-        : '/servicos';
-    navigate(target, { replace: true });
-  };
-
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = event.target;
-    setFormData((current) => ({ ...current, [name]: value }));
-    if (errors[name as keyof LoginFormData]) {
-      setErrors((current) => ({ ...current, [name]: undefined }));
-    }
-  };
-
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    setGeneralError(null);
-    const result = loginSchema.safeParse(formData);
-
-    if (!result.success) {
-      const fieldErrors: Partial<Record<keyof LoginFormData, string>> = {};
-      result.error.issues.forEach((issue) => {
-        const path = issue.path[0] as keyof LoginFormData;
-        fieldErrors[path] ??= issue.message;
-      });
-      setErrors(fieldErrors);
-      return;
-    }
-
-    setErrors({});
-    if (!auth) {
-      setGeneralError('Firebase não configurado neste ambiente.');
-      return;
-    }
-
-    setLoading(true);
-    let loginAutenticado = false;
-    try {
-      const cleanEmail = formData.email.trim();
-      const credential = await signInWithEmailAndPassword(auth, cleanEmail, formData.senha);
-      loginAutenticado = Boolean(credential?.user);
-      await finishLogin(credential, cleanEmail);
-    } catch (error: unknown) {
-      if (loginAutenticado) {
-        navigate('/perfil', { replace: true });
-        return;
-      }
-      const errorCode = getFirebaseErrorCode(error);
-      if (
-        errorCode === 'auth/invalid-credential' ||
-        errorCode === 'auth/wrong-password' ||
-        errorCode === 'auth/user-not-found' ||
-        errorCode === 'auth/invalid-email'
-      ) {
-        setGeneralError('E-mail ou senha incorretos.');
-      } else if (errorCode === 'auth/too-many-requests') {
-        setGeneralError(
-          'Muitas tentativas sem sucesso. Aguarde alguns instantes e tente novamente.',
-        );
-      } else if (errorCode === 'auth/user-disabled') {
-        setGeneralError('Esta conta foi desativada. Entre em contato com a clínica.');
-      } else if (errorCode === 'auth/network-request-failed') {
-        setGeneralError(
-          'Falha de conexão com o servidor. Verifique sua conexão com a internet e tente novamente.',
-        );
-      } else {
-        setGeneralError('Ocorreu um erro ao tentar entrar. Tente novamente.');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    setGeneralError(null);
-    setErrors({});
-    if (!auth) {
-      setGeneralError('Firebase não configurado neste ambiente.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      const credential = await signInWithPopup(auth, provider);
-      await finishLogin(credential);
-    } catch (error: unknown) {
-      const errorCode = getFirebaseErrorCode(error);
-      if (
-        errorCode === 'auth/popup-closed-by-user' ||
-        errorCode === 'auth/cancelled-popup-request'
-      ) {
-        return;
-      }
-      if (errorCode === 'auth/unauthorized-domain') {
-        setGeneralError('Este domínio ainda não está autorizado no Firebase Authentication.');
-      } else if (errorCode === 'auth/operation-not-allowed') {
-        setGeneralError('O login com Google ainda não está ativado no Firebase Authentication.');
-      } else if (errorCode === 'auth/account-exists-with-different-credential') {
-        setGeneralError('Este e-mail já possui uma conta. Entre usando o método cadastrado.');
-      } else if (errorCode === 'auth/popup-blocked') {
-        setGeneralError(
-          'O navegador bloqueou a janela do Google. Permita pop-ups e tente novamente.',
-        );
-      } else {
-        setGeneralError('Não foi possível entrar com Google. Tente novamente.');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
+  const {
+    formData,
+    errors,
+    generalError,
+    sessionWarning,
+    loading,
+    showSenha,
+    toggleShowSenha,
+    handleChange,
+    handleSubmit,
+    handleGoogleSignIn,
+  } = useLoginController();
 
   const inputClass = (hasError: boolean) =>
     `min-h-11 w-full rounded-xl border bg-white py-2.5 pl-11 pr-3 text-sm text-[var(--color-text-primary)] transition-colors placeholder:text-[var(--color-icon-muted)] disabled:bg-[var(--color-canvas-neutral)] ${
@@ -373,7 +163,7 @@ export function LoginPage() {
             <button
               type="button"
               disabled={loading}
-              onClick={() => setShowSenha((current) => !current)}
+              onClick={toggleShowSenha}
               aria-label={showSenha ? 'Ocultar senha' : 'Mostrar senha'}
               className="absolute inset-y-0 right-0 flex min-h-11 min-w-11 items-center justify-center text-[var(--color-brand-deep)]"
             >
@@ -425,7 +215,7 @@ export function LoginPage() {
             />
             <path
               fill="#FBBC05"
-              d="M11.18 28.59a14.4 14.4 0 0 1 0-9.18L3.2 13.22a24 24 0 0 0 0 21.56l7.98-6.19Z"
+              d="M11.18 28.59a14.4 14.4 0 0 1 0-9.18L3.2 13.22a24 0 0 0 0 21.56l7.98-6.19Z"
             />
             <path
               fill="#34A853"
