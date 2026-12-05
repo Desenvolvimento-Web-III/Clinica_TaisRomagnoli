@@ -318,12 +318,16 @@ describe('documento de liberação médica no servidor', () => {
     pasta = '';
   });
 
-  async function iniciar(falharRegistro = false) {
+  const notificar = vi.fn().mockResolvedValue(undefined);
+
+  async function iniciar(falharRegistro = false, adminCadastrada = false) {
     pasta = await mkdtemp(join(tmpdir(), 'docs-'));
     let atual: Record<string, unknown> | undefined;
     const baseUrl = await startServer({
       authVerifier: verifierFor({ role: 'client', admin: false }),
       documentStorage: new DocumentoLiberacaoStorage(pasta),
+      isRegisteredAdmin: async () => adminCadastrada,
+      notifyMedicalDocumentReceived: notificar,
       registerMedicalDocument: async (input, caminhoStorage) => {
         if (falharRegistro) throw new Error('falha');
         const caminhoAnterior = atual?.['caminhoStorage'] as string | undefined;
@@ -357,6 +361,19 @@ describe('documento de liberação médica no servidor', () => {
     const resposta = await baixar();
     expect(resposta.headers.get('content-type')).toBe('application/pdf');
     expect(Buffer.from(await resposta.arrayBuffer())).toEqual(pdf);
+  });
+
+  it('notifica a administradora quando o cliente envia o documento', async () => {
+    notificar.mockClear();
+    const { enviar } = await iniciar();
+    await enviar(pdf);
+    expect(notificar).toHaveBeenCalledWith({ clienteId: 'user-1' });
+  });
+
+  it('permite à administradora cadastrada em admins abrir ficha de cliente', async () => {
+    const { enviar, baixar } = await iniciar(false, true);
+    expect((await enviar(pdf, 'outro')).status).toBe(200);
+    expect((await baixar('outro')).status).toBe(200);
   });
 
   it('nega envio e leitura de ficha de outra pessoa', async () => {

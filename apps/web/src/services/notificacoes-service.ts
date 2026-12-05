@@ -113,7 +113,8 @@ export async function marcarNotificacaoLidaBackend(
 }> {
   void _token;
   const uidAutenticado = auth?.currentUser?.uid;
-  if (db && userUid && uidAutenticado === userUid) {
+  // A caixa 'admin' é compartilhada; as regras do Firestore só a liberam para a administradora.
+  if (db && userUid && uidAutenticado && (uidAutenticado === userUid || userUid === 'admin')) {
     try {
       const notifRef = doc(db, 'clientes', userUid, 'notificacoes', notificacaoId);
       await updateDoc(notifRef, {
@@ -139,7 +140,7 @@ export async function buscarNotificacoesRemotas(
   void _token;
   if (!userUid) return [];
 
-  if (db && auth?.currentUser?.uid === userUid) {
+  if (db && auth?.currentUser && (auth.currentUser.uid === userUid || userUid === 'admin')) {
     try {
       const q = query(
         collection(db, 'clientes', userUid, 'notificacoes'),

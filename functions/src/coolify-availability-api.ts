@@ -160,6 +160,8 @@ interface CoolifyApiDependencies {
   ) => Promise<{ documento: DocumentoLiberacaoMedica; caminhoAnterior?: string }>;
   findMedicalDocument: (clienteId: string) => Promise<DocumentoLiberacaoMedica | undefined>;
   documentStorage: DocumentoLiberacaoStorage;
+  isRegisteredAdmin: (uid: string) => Promise<boolean>;
+  notifyMedicalDocumentReceived: (input: { clienteId: string }) => Promise<void>;
   notifyMedicalReleaseRequested: (input: { clienteId: string; mensagem?: string }) => Promise<void>;
 }
 
@@ -214,6 +216,40 @@ export function createCoolifyApi(
         ?.liberacaoMedicaArquivo);
   const documentStorage =
     overrides.documentStorage ?? new DocumentoLiberacaoStorage(process.env['UPLOADS_DIR']?.trim());
+  const isRegisteredAdmin =
+    overrides.isRegisteredAdmin ??
+    (async (uid: string) =>
+      (await firestore.collection('admins').doc(uid).get()).data()?.['role'] === 'admin');
+  /** Reconhece a administradora como as regras do Firestore: claim ou cadastro em admins/{uid}. */
+  const autenticarComCadastroAdmin = async (authorization: string | undefined) => {
+    const user = await extrairUsuarioAutenticado(authorization, authVerifier);
+    if (user.isAdmin) return user;
+    try {
+      if (await isRegisteredAdmin(user.uid)) {
+        return { ...user, isAdmin: true, isClient: false, role: 'admin' as const };
+      }
+    } catch (error) {
+      console.error('Erro ao consultar o cadastro de administradores:', error);
+    }
+    return user;
+  };
+  const notifyMedicalDocumentReceived =
+    overrides.notifyMedicalDocumentReceived ??
+    (async ({ clienteId }: { clienteId: string }) => {
+      const ficha = await new FirestoreAnamneseRepository(firestore).obterPorClienteId(clienteId);
+      await new FirestoreNotificacoesRepository(firestore).salvar({
+        id: `notif_documento_liberacao_${clienteId}_${Date.now()}`,
+        destinatarioId: 'admin',
+        destinatarioTipo: 'admin',
+        evento: 'confirmacao',
+        tipo: 'sistema',
+        titulo: 'Documento de liberação médica recebido',
+        mensagem: `O cliente ${ficha?.clienteNome || clienteId} enviou um documento para análise.`,
+        lida: false,
+        createdAt: new Date().toISOString(),
+        link: `/admin/clientes/${clienteId}`,
+      });
+    });
   const notifyMedicalReleaseRequested =
     overrides.notifyMedicalReleaseRequested ??
     (async (input: { clienteId: string; mensagem?: string }) => {
@@ -321,7 +357,7 @@ export function createCoolifyApi(
 
     if (url.pathname === '/atualizarLiberacaoMedica' && request.method === 'POST') {
       try {
-        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        const user = await autenticarComCadastroAdmin(request.headers.authorization);
         exigirAdministrador(user);
 
         const payload = registrarLiberacaoMedicaInputSchema.safeParse(await readJsonBody(request));
@@ -405,7 +441,7 @@ export function createCoolifyApi(
         return;
       }
       try {
-        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        const user = await autenticarComCadastroAdmin(request.headers.authorization);
         const clienteId = url.searchParams.get('clienteId') ?? '';
         if (!user.isAdmin && clienteId !== user.uid) {
           sendJson(response, 403, { error: 'Acesso não autorizado a esta ficha.' });
@@ -441,6 +477,14 @@ export function createCoolifyApi(
           }
         }
 
+        if (!user.isAdmin) {
+          try {
+            await notifyMedicalDocumentReceived({ clienteId: payload.data.clienteId });
+          } catch (error) {
+            console.error('Erro ao notificar a administradora sobre o documento:', error);
+          }
+        }
+
         sendJson(response, 200, {
           sucesso: true,
           mensagem: 'Documento de liberação médica registrado na ficha.',
@@ -459,7 +503,7 @@ export function createCoolifyApi(
         return;
       }
       try {
-        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        const user = await autenticarComCadastroAdmin(request.headers.authorization);
         const clienteId = url.searchParams.get('clienteId') ?? '';
         if (!user.isAdmin && clienteId !== user.uid) {
           sendJson(response, 403, { error: 'Acesso não autorizado a esta ficha.' });
