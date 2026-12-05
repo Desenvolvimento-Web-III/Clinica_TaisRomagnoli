@@ -14,6 +14,7 @@ import type {
   PaymentStatus,
 } from '@/features/admin-client-profile/types';
 import { atualizarLiberacaoMedicaApi } from '@/services/anamnese-service';
+import { AnamneseDocument } from '@/features/anamnese/components/AnamneseDocument';
 import { obterLinkDocumentoLiberacaoMedica } from '@/services/liberacao-medica-document-service';
 import { atualizarStatusAgendamentoBackend } from '@/services/agendamentos-service';
 import {
@@ -463,12 +464,19 @@ export function AdminClientProfilePage({
                     </p>
                   )}
                 </div>
-                <div>
-                  <h3 className="font-semibold">Observações</h3>
-                  <p className="mt-2 text-[var(--color-text-secondary)]">
-                    {activeProfile.anamnesis.notes}
-                  </p>
-                </div>
+                {activeProfile.anamnesis.ficha ? (
+                  <div>
+                    <h3 className="mb-3 font-semibold">Ficha preenchida</h3>
+                    <AnamneseDocument data={activeProfile.anamnesis.ficha} />
+                  </div>
+                ) : (
+                  <div>
+                    <h3 className="font-semibold">Observações</h3>
+                    <p className="mt-2 text-[var(--color-text-secondary)]">
+                      {activeProfile.anamnesis.notes}
+                    </p>
+                  </div>
+                )}
 
                 {/* Bloco de Liberação Médica e Contraindicações */}
                 <div

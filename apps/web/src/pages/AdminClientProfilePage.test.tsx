@@ -94,6 +94,23 @@ describe('AdminClientProfilePage', () => {
     expect(within(anamnesis!).getByText('Sensibilidade cervical')).toBeInTheDocument();
   });
 
+  it('exibe a ficha de anamnese completa em formato de documento', () => {
+    renderPage({
+      ...profile,
+      anamnesis: {
+        ...profile.anamnesis!,
+        ficha: {
+          objetivoPrincipal: 'Relaxamento',
+          alergiasProdutos: { resposta: true, detalhes: 'Óleo de lavanda' },
+        },
+      },
+    });
+
+    const documento = screen.getByTestId('anamnese-documento');
+    expect(documento).toHaveTextContent('Sim: Óleo de lavanda');
+    expect(documento).toHaveTextContent('Atividade físicaNão informado');
+  });
+
   it('informa quando ainda não existe anamnese', () => {
     renderPage({ ...profile, anamnesis: null });
 
