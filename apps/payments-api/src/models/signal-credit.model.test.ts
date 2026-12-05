@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateSignalCreditApplication } from './signal-credit.js';
+import { calculateSignalCreditApplication } from './signal-credit.model.js';
 
 describe('calculateSignalCreditApplication', () => {
   it('reduces the charge by the available credit', () => {
