@@ -16,6 +16,7 @@ import * as indicadoresAdminService from '@/services/indicadores-admin-service';
 import * as lembretesAdminService from '@/services/lembretes-admin-service';
 import * as serviceRepository from '@/features/services/service-firestore-repository';
 import * as horariosService from '@/services/horarios-service';
+import * as agendaAdminService from '@/services/agenda-admin-service';
 import {
   adminClientsFixture,
   clinicSettingsFixture,
@@ -146,6 +147,7 @@ describe('AdminDashboardPage', () => {
     vi.spyOn(agendamentosService, 'buscarAgendamentosAdmin').mockResolvedValue(
       agendamentosDoDiaDeTeste(),
     );
+    vi.spyOn(agendaAdminService, 'listarBloqueiosAdmin').mockResolvedValue([]);
     vi.spyOn(agendamentosService, 'alterarAgendamentoBackend');
     vi.spyOn(clientesAdminService, 'buscarClientesAdmin').mockResolvedValue(adminClientsFixture);
     vi.spyOn(horariosService, 'buscarHorariosFuncionamento').mockResolvedValue({

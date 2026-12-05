@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { Agendamento } from '@clinica/shared';
+import type { Agendamento, BloqueioAgenda } from '@clinica/shared';
 import { AdminAgendaCalendario } from './AdminAgendaCalendario';
 
 function agendamentoHoje(): Agendamento {
@@ -50,6 +50,7 @@ describe('AdminAgendaCalendario', () => {
   it('exibe a visão semanal com os atendimentos do dia selecionado', () => {
     render(
       <AdminAgendaCalendario
+        bloqueios={[]}
         agendamentos={[agendamentoHoje()]}
         isLoading={false}
         error={null}
@@ -66,6 +67,7 @@ describe('AdminAgendaCalendario', () => {
   it('alterna para a visão mensal e permite navegar para o mês seguinte', () => {
     render(
       <AdminAgendaCalendario
+        bloqueios={[]}
         agendamentos={[]}
         isLoading={false}
         error={null}
@@ -87,6 +89,7 @@ describe('AdminAgendaCalendario', () => {
     const onEditAppointment = vi.fn();
     render(
       <AdminAgendaCalendario
+        bloqueios={[]}
         agendamentos={[appointment]}
         isLoading={false}
         error={null}
@@ -105,6 +108,7 @@ describe('AdminAgendaCalendario', () => {
     const onCompleteAppointment = vi.fn();
     render(
       <AdminAgendaCalendario
+        bloqueios={[]}
         agendamentos={[appointment]}
         isLoading={false}
         error={null}
@@ -127,6 +131,7 @@ describe('AdminAgendaCalendario', () => {
     const onCompleteAppointment = vi.fn();
     render(
       <AdminAgendaCalendario
+        bloqueios={[]}
         agendamentos={[appointment]}
         isLoading={false}
         error={null}
@@ -137,5 +142,87 @@ describe('AdminAgendaCalendario', () => {
 
     expect(screen.queryByTestId('concluir-agendamento-booking-today')).not.toBeInTheDocument();
     expect(onCompleteAppointment).not.toHaveBeenCalled();
+  });
+
+  it('marca em cinza a folga ativa de dia inteiro e informa o motivo', () => {
+    const today = new Date();
+    const data = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const block: BloqueioAgenda = {
+      id: 'block-medico',
+      tipo: 'unico',
+      data,
+      horaInicio: '00:00',
+      horaFim: '23:59',
+      diaInteiro: true,
+      motivo: 'Consulta médica',
+      profissionalId: 'default',
+      ativo: true,
+      criadoPor: 'admin-1',
+      criadoEm: new Date().toISOString(),
+    };
+
+    render(
+      <AdminAgendaCalendario
+        agendamentos={[]}
+        bloqueios={[block]}
+        isLoading={false}
+        error={null}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const dayCell = screen.getByTestId(`calendar-day-${data}`);
+    expect(dayCell).toHaveClass('bg-slate-100');
+    expect(dayCell).toHaveTextContent('Folga');
+    expect(dayCell).toHaveAccessibleName(/bloqueado: Consulta médica/);
+    expect(screen.getByTestId('calendar-day-blocks')).toHaveTextContent('Consulta médica');
+  });
+
+  it('não pinta como folga bloqueios inativos ou parciais', () => {
+    const today = new Date();
+    const data = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const blocks: BloqueioAgenda[] = [
+      {
+        id: 'block-inactive',
+        tipo: 'unico',
+        data,
+        horaInicio: '00:00',
+        horaFim: '23:59',
+        diaInteiro: true,
+        motivo: 'Bloqueio pausado',
+        profissionalId: 'default',
+        ativo: false,
+        criadoPor: 'admin-1',
+        criadoEm: new Date().toISOString(),
+      },
+      {
+        id: 'block-partial',
+        tipo: 'unico',
+        data,
+        horaInicio: '12:00',
+        horaFim: '13:00',
+        diaInteiro: false,
+        motivo: 'Compromisso',
+        profissionalId: 'default',
+        ativo: true,
+        criadoPor: 'admin-1',
+        criadoEm: new Date().toISOString(),
+      },
+    ];
+
+    render(
+      <AdminAgendaCalendario
+        agendamentos={[]}
+        bloqueios={blocks}
+        isLoading={false}
+        error={null}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    const dayCell = screen.getByTestId(`calendar-day-${data}`);
+    expect(dayCell).not.toHaveClass('bg-slate-100');
+    expect(dayCell).not.toHaveTextContent('Folga');
+    expect(screen.queryByTestId('calendar-day-blocks')).not.toBeInTheDocument();
   });
 });

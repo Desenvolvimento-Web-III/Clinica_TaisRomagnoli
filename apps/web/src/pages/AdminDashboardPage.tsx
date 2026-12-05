@@ -7,6 +7,7 @@ import {
   verificarDataHoraNoPassado,
   type HorariosFuncionamento,
   type Agendamento as SharedAgendamento,
+  type BloqueioAgenda,
   type ResultadoAvaliacaoContraindicacao,
 } from '@clinica/shared';
 import { BrandLogo } from '@/components/ui/BrandLogo';
@@ -40,6 +41,7 @@ import { obterFichaAnamneseApi } from '@/services/anamnese-service';
 import { buscarClientesAdmin } from '@/services/clientes-admin-service';
 import { buscarHorariosFuncionamento } from '@/services/horarios-service';
 import { consultarPainelIndicadoresAdmin } from '@/services/indicadores-admin-service';
+import { listarBloqueiosAdmin } from '@/services/agenda-admin-service';
 import type { PainelIndicadores } from '@clinica/shared';
 import type { AdminClientListItem } from '@/features/admin-dashboard/types';
 import { aplicarAtendimentosConcluidosDoMes } from '@/features/admin-dashboard/utils/client-monthly-recurrence';
@@ -171,6 +173,8 @@ export function AdminDashboardPage() {
   const [agendamentosRelatorio, setAgendamentosRelatorio] = useState<SharedAgendamento[]>([]);
   const [isLoadingRelatorio, setIsLoadingRelatorio] = useState(true);
   const [erroAgendamentosRelatorio, setErroAgendamentosRelatorio] = useState<string | null>(null);
+  const [bloqueiosAgenda, setBloqueiosAgenda] = useState<BloqueioAgenda[]>([]);
+  const [erroBloqueiosAgenda, setErroBloqueiosAgenda] = useState<string | null>(null);
   const [confirmingAgendaId, setConfirmingAgendaId] = useState<string | null>(null);
   const [agendaFeedback, setAgendaFeedback] = useState<{
     tipo: 'sucesso' | 'erro';
@@ -298,6 +302,20 @@ export function AdminDashboardPage() {
       })
       .finally(() => {
         if (ativo) setIsLoadingRelatorio(false);
+      });
+    void listarBloqueiosAdmin()
+      .then((lista) => {
+        if (ativo) {
+          setBloqueiosAgenda(lista);
+          setErroBloqueiosAgenda(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (ativo) {
+          setErroBloqueiosAgenda(
+            error instanceof Error ? error.message : 'Não foi possível carregar os bloqueios.',
+          );
+        }
       });
     return () => {
       ativo = false;
@@ -831,8 +849,9 @@ export function AdminDashboardPage() {
                 )}
                 <AdminAgendaCalendario
                   agendamentos={agendamentosRelatorio}
+                  bloqueios={bloqueiosAgenda}
                   isLoading={isLoadingRelatorio}
-                  error={erroAgendamentosRelatorio}
+                  error={erroAgendamentosRelatorio ?? erroBloqueiosAgenda}
                   onEditAppointment={handleAbrirEdicaoAgendamento}
                   onCompleteAppointment={(appointment) =>
                     void handleConcluirAgendamento(appointment)
@@ -840,15 +859,28 @@ export function AdminDashboardPage() {
                   onRefresh={() => {
                     setIsLoadingRelatorio(true);
                     setErroAgendamentosRelatorio(null);
-                    void buscarAgendamentosAdmin()
-                      .then(setAgendamentosRelatorio)
-                      .catch((error: unknown) =>
-                        setErroAgendamentosRelatorio(
-                          error instanceof Error
-                            ? error.message
-                            : 'Não foi possível carregar a agenda.',
-                        ),
-                      )
+                    setErroBloqueiosAgenda(null);
+                    void Promise.allSettled([buscarAgendamentosAdmin(), listarBloqueiosAdmin()])
+                      .then(([appointments, blocks]) => {
+                        if (appointments.status === 'fulfilled') {
+                          setAgendamentosRelatorio(appointments.value);
+                        } else {
+                          setErroAgendamentosRelatorio(
+                            appointments.reason instanceof Error
+                              ? appointments.reason.message
+                              : 'Não foi possível carregar a agenda.',
+                          );
+                        }
+                        if (blocks.status === 'fulfilled') {
+                          setBloqueiosAgenda(blocks.value);
+                        } else {
+                          setErroBloqueiosAgenda(
+                            blocks.reason instanceof Error
+                              ? blocks.reason.message
+                              : 'Não foi possível carregar os bloqueios.',
+                          );
+                        }
+                      })
                       .finally(() => setIsLoadingRelatorio(false));
                   }}
                 />
