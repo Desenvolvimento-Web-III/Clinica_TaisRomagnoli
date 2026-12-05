@@ -3,6 +3,8 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
 import type { Agendamento } from '@/features/agendamentos/types/agendamento';
 import * as agendamentosService from '@/services/agendamentos-service';
+import * as settingsService from '@/services/clinic-settings-service';
+import { clinicSettingsFixture } from '@/test/fixtures';
 import { AgendamentosPage } from './AgendamentosPage';
 
 const mockUseOptionalAuth = vi.fn();
@@ -71,6 +73,7 @@ describe('AgendamentosPage', () => {
       sincronizadoComBackend: true,
     });
     vi.spyOn(agendamentosService, 'listarCreditosSinalDisponiveis').mockResolvedValue([]);
+    vi.spyOn(settingsService, 'buscarConfiguracoesGerais').mockResolvedValue(clinicSettingsFixture);
     vi.spyOn(agendamentosService, 'cancelarAgendamentoBackend').mockResolvedValue({
       sucesso: true,
       dados: {
@@ -146,6 +149,21 @@ describe('AgendamentosPage', () => {
     fireEvent.click(screen.getByTestId('tab-pendente'));
     expect(screen.getByText('Drenagem Linfática Corporal')).toBeInTheDocument();
     expect(screen.queryByText('Massagem Relaxante com Óleos')).not.toBeInTheDocument();
+  });
+
+  it('usa o WhatsApp comercial configurado nos atalhos de contato', async () => {
+    vi.mocked(agendamentosService.carregarAgendamentos).mockResolvedValue({
+      agendamentos: agendamentosTeste,
+      sincronizadoComBackend: true,
+    });
+    await renderPage();
+
+    const contato = await screen.findByRole('link', {
+      name: /falar no whatsapp sobre agendamento de massagem relaxante com óleos/i,
+    });
+    const destinoContato = contato.getAttribute('href');
+    expect(destinoContato).toContain('https://wa.me/5511987654321?text=');
+    expect(destinoContato).not.toContain('5511999999999');
   });
 
   it('mostra quanto crédito foi usado no sinal do agendamento confirmado', async () => {
@@ -326,6 +344,9 @@ describe('AgendamentosPage', () => {
     expect(modalScope.getByText(/R\$ 45,00/)).toBeInTheDocument();
     expect(modalScope.getByText(/R\$ 105,00/)).toBeInTheDocument();
     expect(modalScope.getByTestId('modal-status-badge-ag-101')).toHaveTextContent('Confirmado');
+    expect(
+      modalScope.getByRole('link', { name: 'Dúvida no WhatsApp' }).getAttribute('href'),
+    ).toContain('https://wa.me/5511987654321?text=');
 
     fireEvent.click(modalScope.getByRole('button', { name: 'Fechar' }));
     expect(screen.queryByTestId('detalhes-agendamento-modal')).not.toBeInTheDocument();

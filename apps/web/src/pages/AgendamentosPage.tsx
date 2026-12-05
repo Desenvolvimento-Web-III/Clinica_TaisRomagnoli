@@ -12,6 +12,7 @@ import {
   listarCreditosSinalDisponiveis,
 } from '@/services/agendamentos-service';
 import { savePendingPixBooking } from '@/services/pending-pix-booking';
+import { buscarConfiguracoesGerais } from '@/services/clinic-settings-service';
 import type { Agendamento, StatusAgendamento } from '@/features/agendamentos/types/agendamento';
 
 type FiltroTab = 'todos' | StatusAgendamento;
@@ -39,6 +40,7 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
   const [agendamentos, setAgendamentos] = useState<Agendamento[]>([]);
   const [agoraMs, setAgoraMs] = useState(() => Date.now());
   const [creditoDisponivelEmCentavos, setCreditoDisponivelEmCentavos] = useState(0);
+  const [whatsappClinica, setWhatsappClinica] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filtroAtivo, setFiltroAtivo] = useState<FiltroTab>('todos');
@@ -55,6 +57,13 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
 
   useEffect(() => {
     let ativo = true;
+    buscarConfiguracoesGerais()
+      .then((settings) => {
+        if (ativo) setWhatsappClinica(settings.contatos?.whatsapp ?? '');
+      })
+      .catch(() => {
+        if (ativo) setWhatsappClinica('');
+      });
     carregarAgendamentos(userId)
       .then((res) => {
         if (!ativo) return;
@@ -288,6 +297,7 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
               <AgendamentoCard
                 key={agendamento.id}
                 agendamento={agendamento}
+                whatsappClinica={whatsappClinica}
                 onDetalhesClick={(item) => {
                   setAgendamentoParaDetalhes(item);
                   setDetalhesModalOpen(true);
@@ -312,6 +322,7 @@ function AgendamentosPageContent({ userId }: AgendamentosPageContentProps) {
         agendamento={agendamentoParaDetalhes}
         isOpen={detalhesModalOpen}
         onClose={() => setDetalhesModalOpen(false)}
+        whatsappClinica={whatsappClinica}
         onCancelarClick={(item) => {
           setAgendamentoParaCancelar(item);
           setModalOpen(true);

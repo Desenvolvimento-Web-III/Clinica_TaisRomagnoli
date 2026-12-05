@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Agendamento, StatusAgendamento } from '../types/agendamento';
 import { getPendingPaymentDeadline } from '../utils/pending-payment-deadline';
+import { gerarUrlWhatsappClinica } from '../utils/whatsapp';
 
 interface AgendamentoCardProps {
   agendamento: Agendamento;
@@ -8,6 +9,7 @@ interface AgendamentoCardProps {
   onReagendarClick: (agendamento: Agendamento) => void;
   onDetalhesClick?: (agendamento: Agendamento) => void;
   onPagarSinalClick?: (agendamento: Agendamento) => void;
+  whatsappClinica?: string;
 }
 
 const STATUS_CONFIG: Record<
@@ -129,6 +131,7 @@ export const AgendamentoCard: React.FC<AgendamentoCardProps> = ({
   onReagendarClick,
   onDetalhesClick,
   onPagarSinalClick,
+  whatsappClinica = '',
 }) => {
   const statusInfo = STATUS_CONFIG[agendamento.status];
   const podeCancelar = agendamento.status === 'confirmado' || agendamento.status === 'pendente';
@@ -140,10 +143,8 @@ export const AgendamentoCard: React.FC<AgendamentoCardProps> = ({
   const prazoPagamento = getPendingPaymentDeadline(agendamento);
 
   const gerarWhatsappUrl = () => {
-    const mensagem = encodeURIComponent(
-      `Olá Tais! Gostaria de tirar uma dúvida sobre meu agendamento de ${agendamento.servicoNome} no dia ${agendamento.dataFormatada} às ${agendamento.horarioFormatado}.`,
-    );
-    return `https://wa.me/5511999999999?text=${mensagem}`;
+    const mensagem = `Olá Tais! Gostaria de tirar uma dúvida sobre meu agendamento de ${agendamento.servicoNome} no dia ${agendamento.dataFormatada} às ${agendamento.horarioFormatado}.`;
+    return gerarUrlWhatsappClinica(whatsappClinica, mensagem);
   };
 
   return (
@@ -296,18 +297,24 @@ export const AgendamentoCard: React.FC<AgendamentoCardProps> = ({
 
       {/* Ações Rápidas */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border-default)] pt-3">
-        <a
-          href={gerarWhatsappUrl()}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`Falar no WhatsApp sobre agendamento de ${agendamento.servicoNome}`}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-3 py-2 text-xs font-semibold text-[var(--color-success-text)] transition-colors hover:brightness-95"
-        >
-          <svg className="h-4 w-4 fill-current" viewBox="0 0 24 24">
-            <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-1.099 4.019 4.043-1.056z" />
-          </svg>
-          <span>WhatsApp</span>
-        </a>
+        {gerarWhatsappUrl() ? (
+          <a
+            href={gerarWhatsappUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Falar no WhatsApp sobre agendamento de ${agendamento.servicoNome}`}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-3 py-2 text-xs font-semibold text-[var(--color-success-text)] transition-colors hover:brightness-95"
+          >
+            <svg className="h-4 w-4 fill-current" viewBox="0 0 24 24">
+              <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-1.099 4.019 4.043-1.056z" />
+            </svg>
+            <span>WhatsApp</span>
+          </a>
+        ) : (
+          <span className="text-xs text-[var(--color-text-secondary)]">
+            WhatsApp comercial não configurado
+          </span>
+        )}
 
         <div className="flex flex-wrap items-center justify-end gap-2">
           {podePagarSinal && (
