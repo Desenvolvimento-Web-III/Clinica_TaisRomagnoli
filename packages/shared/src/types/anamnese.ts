@@ -63,6 +63,15 @@ export interface FichaAnamneseRecord extends FichaAnamneseData {
   liberacaoMedicaObservacoes?: string;
   liberacaoMedicaAprovadaEm?: string;
   liberacaoMedicaAprovadaPor?: string;
+  liberacaoMedicaArquivo?: DocumentoLiberacaoMedica;
+}
+
+export interface DocumentoLiberacaoMedica {
+  nomeArquivo: string;
+  contentType: 'application/pdf' | 'image/jpeg' | 'image/png';
+  tamanhoBytes: number;
+  caminhoStorage: string;
+  enviadoEm: string;
 }
 
 export interface ResultadoAvaliacaoContraindicacao {

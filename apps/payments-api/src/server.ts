@@ -21,9 +21,13 @@ import {
   getMercadoPagoPayment,
   mapMercadoPagoStatus,
   MercadoPagoRequestError,
-  verifyMercadoPagoWebhookSignature,
   type MercadoPagoPixResponse,
 } from './mercado-pago.js';
+import {
+  FirestoreWebhookEventStore,
+  processarWebhookMercadoPago,
+  type WebhookEventStore,
+} from './webhook-handler.js';
 import { getServiceSignalInCents } from './pricing.js';
 import { getBookingAfterApprovedSignal } from './booking-settlement.js';
 import { calculateSignalCreditApplication } from './signal-credit.js';
@@ -111,11 +115,6 @@ async function readJson(request: IncomingMessage): Promise<JsonMap> {
     throw new Error('Corpo JSON inválido.');
   }
   return parsed as JsonMap;
-}
-
-function getDataId(url: URL, body: JsonMap): string | null {
-  const id = url.searchParams.get('data.id') ?? (body.data as JsonMap | undefined)?.id;
-  return typeof id === 'string' || typeof id === 'number' ? String(id) : null;
 }
 
 export function logUnhandledPaymentsApiError(
@@ -1179,43 +1178,57 @@ async function handleGetPayment(
   });
 }
 
+export interface PaymentsApiDependencies {
+  webhookEventStore?: WebhookEventStore;
+  fetchProviderPayment?: (paymentId: string) => Promise<MercadoPagoPixResponse>;
+  reconcilePayment?: (providerPayment: MercadoPagoPixResponse) => Promise<void>;
+}
+
 async function handleWebhook(
   request: IncomingMessage,
   response: ServerResponse,
   config: ApiConfig,
   firestore: Firestore,
   url: URL,
+  deps?: PaymentsApiDependencies,
 ) {
-  const body = await readJson(request);
-  const dataId = getDataId(url, body);
-  if (
-    !verifyMercadoPagoWebhookSignature({
-      signature:
-        typeof request.headers['x-signature'] === 'string'
-          ? request.headers['x-signature']
-          : undefined,
-      requestId:
-        typeof request.headers['x-request-id'] === 'string'
-          ? request.headers['x-request-id']
-          : undefined,
-      dataId: dataId || undefined,
-      secret: config.webhookSecret,
-    })
-  ) {
-    sendJson(response, 401, { error: 'Assinatura do webhook inválida.' });
-    return;
-  }
-  if (body.type !== 'payment' || !dataId) {
-    sendJson(response, 200, { ok: true });
+  let body: JsonMap;
+  try {
+    body = await readJson(request);
+  } catch {
+    sendJson(response, 400, { error: 'Corpo JSON do webhook inválido.' });
     return;
   }
 
-  const providerPayment = await getMercadoPagoPayment(dataId, config.accessToken);
-  await reconcileProviderPayment(firestore, providerPayment);
-  sendJson(response, 200, { ok: true });
+  const resultado = await processarWebhookMercadoPago({
+    body,
+    url,
+    signature:
+      typeof request.headers['x-signature'] === 'string'
+        ? request.headers['x-signature']
+        : undefined,
+    requestId:
+      typeof request.headers['x-request-id'] === 'string'
+        ? request.headers['x-request-id']
+        : undefined,
+    webhookSecret: config.webhookSecret,
+    eventStore: deps?.webhookEventStore ?? new FirestoreWebhookEventStore(firestore),
+    fetchPayment:
+      deps?.fetchProviderPayment ??
+      ((paymentId) => getMercadoPagoPayment(paymentId, config.accessToken)),
+    reconcilePayment:
+      deps?.reconcilePayment ??
+      ((providerPayment) => reconcileProviderPayment(firestore, providerPayment)),
+  });
+
+  sendJson(response, resultado.statusCode, resultado.body);
 }
 
-export function createPaymentsApi(config = createConfig(), firestore = initializeFirebaseAdmin()) {
+export function createPaymentsApi(
+  config = createConfig(),
+  firestore = initializeFirebaseAdmin(),
+  deps?: PaymentsApiDependencies,
+) {
   return createServer(async (request, response) => {
     const origin = request.headers.origin;
     if (origin && config.allowedOrigins.has(origin)) {
@@ -1240,7 +1253,7 @@ export function createPaymentsApi(config = createConfig(), firestore = initializ
         return;
       }
       if (request.method === 'POST' && url.pathname === '/api/webhooks/mercadopago') {
-        await handleWebhook(request, response, config, firestore, url);
+        await handleWebhook(request, response, config, firestore, url, deps);
         return;
       }
       const paymentMatch = url.pathname.match(/^\/api\/payments\/([A-Za-z0-9_-]{1,128})$/);

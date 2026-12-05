@@ -83,8 +83,9 @@ export class AgendamentoBusinessError extends Error {
 async function verificarBloqueioConfirmacaoPorAnamnese(
   clienteId: string,
   anamneseRepo?: AnamneseRepository,
+  servicoExigeLiberacaoMedica = true,
 ): Promise<void> {
-  if (!anamneseRepo) {
+  if (!anamneseRepo || !servicoExigeLiberacaoMedica) {
     return;
   }
 
@@ -219,6 +220,7 @@ export async function solicitarNovoAgendamento(
   let valorTotalServicoEmCentavos = parsed.valorTotalEmCentavos;
   let servicoNomeFinal = parsed.servicoNome;
   let profissionalNomeFinal = parsed.profissionalNome;
+  let servicoExigeLiberacaoMedica = !servicosRepo;
 
   // 0. Validação de Profissional Ativo e Habilitado (se repositório fornecido)
   if (profissionaisRepo) {
@@ -256,6 +258,7 @@ export async function solicitarNovoAgendamento(
     }
     valorTotalServicoEmCentavos = servico.precoEmCentavos;
     servicoNomeFinal = servico.nome;
+    servicoExigeLiberacaoMedica = servico.exigeLiberacaoMedica === true;
     if (servico.precoEmCentavos > 0)
       percentualSinal = (servico.sinalEmCentavos * 100) / servico.precoEmCentavos;
     if (!servico.ativo) {
@@ -275,6 +278,10 @@ export async function solicitarNovoAgendamento(
         'O profissional selecionado não realiza o procedimento solicitado.',
         422,
       );
+    }
+
+    if (servicoExigeLiberacaoMedica) {
+      await verificarBloqueioConfirmacaoPorAnamnese(clienteIdAlvo, anamneseRepo, true);
     }
   }
 
@@ -356,8 +363,8 @@ export async function solicitarNovoAgendamento(
   const statusInicial = isencaoSinal ? 'confirmado' : 'pendente';
 
   // 6. Bloqueio por contraindicação clínica sem liberação médica quando o agendamento já nasce confirmado
-  if (statusInicial === 'confirmado') {
-    await verificarBloqueioConfirmacaoPorAnamnese(clienteIdAlvo, anamneseRepo);
+  if (statusInicial === 'confirmado' && servicoExigeLiberacaoMedica) {
+    await verificarBloqueioConfirmacaoPorAnamnese(clienteIdAlvo, anamneseRepo, true);
   }
 
   const valores = calcularValoresAgendamento(
@@ -735,6 +742,7 @@ export async function atualizarStatusAgendamento(
   dataReferenciaParam?: Date,
   anamneseRepo?: AnamneseRepository,
   clientesRepo?: ClientesRepository,
+  servicosRepo?: ServicosRepository,
 ): Promise<Agendamento> {
   if (!user.isAdmin) {
     throw new AgendamentoBusinessError(
@@ -766,7 +774,12 @@ export async function atualizarStatusAgendamento(
   }
 
   if (parsed.novoStatus === 'confirmado') {
-    await verificarBloqueioConfirmacaoPorAnamnese(agendamento.clienteId, anamneseRepo);
+    const servico = servicosRepo ? await servicosRepo.buscarPorId(agendamento.servicoId) : null;
+    await verificarBloqueioConfirmacaoPorAnamnese(
+      agendamento.clienteId,
+      anamneseRepo,
+      servicosRepo ? servico?.exigeLiberacaoMedica === true : true,
+    );
 
     const dataYmd = agendamento.dataHoraInicio.slice(0, 10);
     const existentesNoDia = await repo.listarPorProfissionalEData(

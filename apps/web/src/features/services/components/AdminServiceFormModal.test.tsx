@@ -189,6 +189,7 @@ describe('AdminServiceFormModal', () => {
         descricao: 'Procedimento pós-cirúrgico para diminuição de edemas e hematomas.',
         ativo: true,
         categoria: 'Corporal',
+        exigeLiberacaoMedica: false,
       });
       expect(mockOnClose).toHaveBeenCalled();
     });

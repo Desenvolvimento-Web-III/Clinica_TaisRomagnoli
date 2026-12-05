@@ -1293,6 +1293,46 @@ describe('Agendamentos Service (Functions Backend)', () => {
       expect(ag.profissionalNome).toBe('Tais Romagnoli'); // Nome oficial do cadastro
     });
 
+    it('permite serviço sem liberação médica quando a ficha completa tem uma condição clínica', async () => {
+      const anamneseRepo = new InMemoryAnamneseRepository();
+      await anamneseRepo.salvar(clienteUser.uid, {
+        ...INITIAL_ANAMNESE_DATA,
+        consentimentoConfirmado: true,
+        tratamentoOncologico: { resposta: true, detalhes: 'Em acompanhamento médico' },
+        clienteId: clienteUser.uid,
+        submittedAt: '2026-10-10T10:00:00.000Z',
+        updatedAt: '2026-10-10T10:00:00.000Z',
+        pontosAtencao: ['Tratamento Oncológico: Em acompanhamento médico'],
+        exigeLiberacaoMedica: true,
+        contraindicacoes: ['Tratamento Oncológico: Em acompanhamento médico'],
+        liberacaoMedicaAprovada: false,
+      });
+
+      const agendamento = await solicitarAgendamentoComConfigTeste(
+        {
+          servicoId: 'massagem-relaxante',
+          servicoNome: 'Massagem Relaxante',
+          duracaoMinutos: 60,
+          valorTotalEmCentavos: 17000,
+          dataHoraInicio: '2026-10-21T14:00:00.000Z',
+          metodoPagamento: 'pix' as const,
+          profissionalId: ID_PROFISSIONAL_PADRAO,
+        },
+        clienteUser,
+        repo,
+        notifRepo,
+        servicosRepo,
+        undefined,
+        undefined,
+        undefined,
+        profissionaisRepo,
+        anamneseRepo,
+      );
+
+      expect(agendamento.status).toBe('pendente');
+      expect(agendamento.clienteId).toBe(clienteUser.uid);
+    });
+
     it('rejeita agendamento se o profissional selecionado não existir (404)', async () => {
       const input = {
         servicoId: 'massagem-relaxante',

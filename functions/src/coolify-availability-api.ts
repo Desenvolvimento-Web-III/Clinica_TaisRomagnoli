@@ -37,6 +37,9 @@ import {
   atualizarStatusAgendamentoInputSchema,
   salvarFichaAnamneseInputSchema,
   registrarLiberacaoMedicaInputSchema,
+  registrarDocumentoLiberacaoMedicaInputSchema,
+  type DocumentoLiberacaoMedica,
+  type RegistrarDocumentoLiberacaoMedicaInput,
 } from '@clinica/shared';
 import {
   obterHorarios,
@@ -146,6 +149,10 @@ interface CoolifyApiDependencies {
   ) => ReturnType<typeof calcularOitoIndicadoresPainel>;
   writeAudit: (input: AuditInput) => Promise<unknown>;
   updateMedicalRelease: typeof registrarLiberacaoMedicaService;
+  registerMedicalDocument: (
+    input: RegistrarDocumentoLiberacaoMedicaInput,
+  ) => Promise<DocumentoLiberacaoMedica>;
+  notifyMedicalReleaseRequested: (input: { clienteId: string; mensagem?: string }) => Promise<void>;
 }
 
 export function createCoolifyApi(
@@ -170,6 +177,46 @@ export function createCoolifyApi(
     overrides.writeAudit ??
     ((input: AuditInput) => registrarAuditoria(input, new FirestoreAuditoriaRepository()));
   const updateMedicalRelease = overrides.updateMedicalRelease ?? registrarLiberacaoMedicaService;
+  const registerMedicalDocument =
+    overrides.registerMedicalDocument ??
+    (async (input: RegistrarDocumentoLiberacaoMedicaInput) => {
+      const repo = new FirestoreAnamneseRepository(firestore);
+      const ficha = await repo.obterPorClienteId(input.clienteId);
+      if (!ficha) throw new AnamneseBusinessError('Ficha de anamnese não encontrada.', 404);
+      if (!ficha.exigeLiberacaoMedica) {
+        throw new AnamneseBusinessError(
+          'A clínica ainda não solicitou documento de liberação médica para esta ficha.',
+          409,
+        );
+      }
+      const documento: DocumentoLiberacaoMedica = {
+        nomeArquivo: input.nomeArquivo,
+        contentType: input.contentType,
+        tamanhoBytes: input.tamanhoBytes,
+        caminhoStorage: `liberacoes-medicas/${input.clienteId}/documento`,
+        enviadoEm: new Date().toISOString(),
+      };
+      await repo.salvarDocumentoLiberacao(input.clienteId, documento);
+      return documento;
+    });
+  const notifyMedicalReleaseRequested =
+    overrides.notifyMedicalReleaseRequested ??
+    (async (input: { clienteId: string; mensagem?: string }) => {
+      await new FirestoreNotificacoesRepository(firestore).salvar({
+        id: `notif_liberacao_medica_${input.clienteId}_${Date.now()}`,
+        destinatarioId: input.clienteId,
+        destinatarioTipo: 'cliente',
+        evento: 'confirmacao',
+        tipo: 'sistema',
+        titulo: 'A clínica solicitou uma liberação médica',
+        mensagem:
+          input.mensagem?.trim() ||
+          'Envie o documento de liberação médica pela sua ficha de anamnese.',
+        lida: false,
+        createdAt: new Date().toISOString(),
+        link: '/anamnese',
+      });
+    });
 
   return createServer(async (request, response) => {
     if (!applyCors(request, response)) return;
@@ -274,6 +321,17 @@ export function createCoolifyApi(
           repo: new FirestoreAnamneseRepository(firestore),
         });
 
+        if (payload.data.exigeLiberacaoMedica === true && payload.data.aprovada === false) {
+          try {
+            await notifyMedicalReleaseRequested({
+              clienteId: ficha.clienteId,
+              mensagem: payload.data.observacoes,
+            });
+          } catch (error) {
+            console.error('Erro ao notificar o cliente sobre a liberação médica:', error);
+          }
+        }
+
         try {
           await writeAudit({
             usuarioId: user.uid,
@@ -320,6 +378,53 @@ export function createCoolifyApi(
     }
 
     if (url.pathname === '/atualizarLiberacaoMedica' && request.method !== 'POST') {
+      response.setHeader('Allow', 'POST, OPTIONS');
+      sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
+      return;
+    }
+
+    if (url.pathname === '/registrarDocumentoLiberacaoMedica' && request.method === 'POST') {
+      try {
+        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        const payload = registrarDocumentoLiberacaoMedicaInputSchema.safeParse(
+          await readJsonBody(request),
+        );
+        if (!payload.success) {
+          sendJson(response, 400, { error: 'Dados do documento de liberação médica inválidos.' });
+          return;
+        }
+        if (!user.isAdmin && payload.data.clienteId !== user.uid) {
+          sendJson(response, 403, { error: 'Acesso não autorizado a esta ficha.' });
+          return;
+        }
+
+        const documento = await registerMedicalDocument(payload.data);
+        sendJson(response, 200, {
+          sucesso: true,
+          mensagem: 'Documento de liberação médica registrado na ficha.',
+          dados: documento,
+        });
+        return;
+      } catch (error) {
+        if (error instanceof AuthError || error instanceof AnamneseBusinessError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        if (error instanceof SyntaxError) {
+          sendJson(response, 400, { error: 'O corpo da requisição não contém JSON válido.' });
+          return;
+        }
+        if (error instanceof RequestBodyError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        console.error('Erro ao registrar documento de liberação médica no serviço Coolify:', error);
+        sendJson(response, 500, { error: 'Erro interno ao registrar o documento.' });
+        return;
+      }
+    }
+
+    if (url.pathname === '/registrarDocumentoLiberacaoMedica' && request.method !== 'POST') {
       response.setHeader('Allow', 'POST, OPTIONS');
       sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
       return;
@@ -524,6 +629,7 @@ export function createCoolifyApi(
           undefined,
           new FirestoreAnamneseRepository(firestore),
           new FirestoreClientesRepository(firestore),
+          new FirestoreServicosRepository(firestore),
         );
 
         try {

@@ -105,7 +105,7 @@ export async function consultarHorariosDisponiveis(params: {
   duracaoMinutos?: number;
   servicoId?: string;
   profissionalId?: string;
-}): Promise<string[]> {
+}): Promise<{ horarios: string[]; motivosBloqueioDia: string[] }> {
   const query = new URLSearchParams({
     data: params.data,
     profissionalId: params.profissionalId ?? 'prof-tais-romagnoli',
@@ -119,5 +119,14 @@ export async function consultarHorariosDisponiveis(params: {
   if (!response.ok || !body?.sucesso || !Array.isArray(body.dados?.horarios)) {
     throw new Error(body?.error || 'Não foi possível consultar a disponibilidade da agenda.');
   }
-  return body.dados.horarios.filter((hora: unknown): hora is string => typeof hora === 'string');
+  return {
+    horarios: body.dados.horarios.filter(
+      (hora: unknown): hora is string => typeof hora === 'string',
+    ),
+    motivosBloqueioDia: Array.isArray(body.dados.motivosBloqueioDia)
+      ? body.dados.motivosBloqueioDia.filter(
+          (motivo: unknown): motivo is string => typeof motivo === 'string',
+        )
+      : [],
+  };
 }

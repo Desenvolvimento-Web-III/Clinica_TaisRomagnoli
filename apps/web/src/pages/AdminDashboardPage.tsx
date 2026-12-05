@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   avaliarBloqueioContraindicacao,
   MENSAGEM_BLOQUEIO_CONTRAINDICACAO,
   MENSAGEM_ERRO_DATA_PASSADA,
   verificarDataHoraNoPassado,
+  type HorariosFuncionamento,
   type Agendamento as SharedAgendamento,
+  type BloqueioAgenda,
   type ResultadoAvaliacaoContraindicacao,
 } from '@clinica/shared';
 import { BrandLogo } from '@/components/ui/BrandLogo';
@@ -37,9 +39,12 @@ import {
 } from '@/services/agendamentos-service';
 import { obterFichaAnamneseApi } from '@/services/anamnese-service';
 import { buscarClientesAdmin } from '@/services/clientes-admin-service';
+import { buscarHorariosFuncionamento } from '@/services/horarios-service';
 import { consultarPainelIndicadoresAdmin } from '@/services/indicadores-admin-service';
+import { listarBloqueiosAdmin } from '@/services/agenda-admin-service';
 import type { PainelIndicadores } from '@clinica/shared';
 import type { AdminClientListItem } from '@/features/admin-dashboard/types';
+import { aplicarAtendimentosConcluidosDoMes } from '@/features/admin-dashboard/utils/client-monthly-recurrence';
 
 interface AgendamentoAgendaItem {
   id: string;
@@ -89,14 +94,45 @@ const VALID_SECTIONS: AdminSection[] = [
   'configuracoes',
 ];
 
-function obterDataHoraPresencialInicial(): string {
-  const agora = new Date();
-  const amanha = new Date(agora);
-  amanha.setDate(amanha.getDate() + 1);
-  const ano = amanha.getFullYear();
-  const mes = String(amanha.getMonth() + 1).padStart(2, '0');
-  const dia = String(amanha.getDate()).padStart(2, '0');
-  return `${ano}-${mes}-${dia}T10:00`;
+function formatarDataLocal(data: Date): string {
+  const ano = data.getFullYear();
+  const mes = String(data.getMonth() + 1).padStart(2, '0');
+  const dia = String(data.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
+}
+
+function obterInicioJornada(data: string, horarios?: HorariosFuncionamento): string | undefined {
+  if (!horarios || !data) return undefined;
+  const [ano, mes, dia] = data.split('-').map(Number);
+  if (!ano || !mes || !dia) return undefined;
+  const dataLocal = new Date(ano, mes - 1, dia, 12);
+  const diaConfigurado = horarios.dias.find((item) => item.dia === dataLocal.getDay());
+  if (!diaConfigurado?.ativo || diaConfigurado.turnos.length === 0) return undefined;
+  return [...diaConfigurado.turnos].sort((a, b) => a.inicio.localeCompare(b.inicio))[0]?.inicio;
+}
+
+function obterDataHoraPresencialInicial(horarios?: HorariosFuncionamento): string {
+  const hoje = new Date();
+  for (let diasAdiante = 1; diasAdiante <= 14; diasAdiante += 1) {
+    const dataCandidata = new Date(hoje);
+    dataCandidata.setDate(hoje.getDate() + diasAdiante);
+    const data = formatarDataLocal(dataCandidata);
+    const inicio = obterInicioJornada(data, horarios);
+    if (inicio) return `${data}T${inicio}`;
+    if (!horarios) return `${data}T10:00`;
+  }
+
+  const amanha = new Date(hoje);
+  amanha.setDate(hoje.getDate() + 1);
+  return `${formatarDataLocal(amanha)}T10:00`;
+}
+
+function normalizarBuscaCliente(valor: string): string {
+  return valor
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('pt-BR')
+    .trim();
 }
 
 function formatarDataHoraLocalInput(dataIso: string): string {
@@ -137,6 +173,8 @@ export function AdminDashboardPage() {
   const [agendamentosRelatorio, setAgendamentosRelatorio] = useState<SharedAgendamento[]>([]);
   const [isLoadingRelatorio, setIsLoadingRelatorio] = useState(true);
   const [erroAgendamentosRelatorio, setErroAgendamentosRelatorio] = useState<string | null>(null);
+  const [bloqueiosAgenda, setBloqueiosAgenda] = useState<BloqueioAgenda[]>([]);
+  const [erroBloqueiosAgenda, setErroBloqueiosAgenda] = useState<string | null>(null);
   const [confirmingAgendaId, setConfirmingAgendaId] = useState<string | null>(null);
   const [agendaFeedback, setAgendaFeedback] = useState<{
     tipo: 'sucesso' | 'erro';
@@ -144,8 +182,11 @@ export function AdminDashboardPage() {
     clienteId?: string;
   } | null>(null);
   const [presencialClienteId, setPresencialClienteId] = useState('');
+  const [buscaClientePresencial, setBuscaClientePresencial] = useState('');
+  const [listaClientesPresencialAberta, setListaClientesPresencialAberta] = useState(false);
   const [presencialServicoId, setPresencialServicoId] = useState('');
   const [presencialDataHora, setPresencialDataHora] = useState(obterDataHoraPresencialInicial);
+  const [horariosPresenciais, setHorariosPresenciais] = useState<HorariosFuncionamento>();
   const [presencialAvaliacaoBloqueio, setPresencialAvaliacaoBloqueio] =
     useState<ResultadoAvaliacaoContraindicacao | null>(null);
   const [presencialErro, setPresencialErro] = useState<string | null>(null);
@@ -158,6 +199,13 @@ export function AdminDashboardPage() {
 
   // Estados dos 8 Indicadores do Painel Administrativo
   const [painelIndicadores, setPainelIndicadores] = useState<PainelIndicadores | null>(null);
+  const [mesReferenciaClientes] = useState(() => new Date().toISOString().slice(0, 7));
+
+  const clientesComAtendimentosDoMes = useMemo(
+    () =>
+      aplicarAtendimentosConcluidosDoMes(clientes, agendamentosRelatorio, mesReferenciaClientes),
+    [agendamentosRelatorio, clientes, mesReferenciaClientes],
+  );
 
   const [lembretesPendentesCount, setLembretesPendentesCount] = useState(0);
 
@@ -165,8 +213,12 @@ export function AdminDashboardPage() {
     setIsLoadingClientes(true);
     setErroClientes(null);
     try {
-      const lista = await buscarClientesAdmin();
+      const [lista, agendamentos] = await Promise.all([
+        buscarClientesAdmin(),
+        buscarAgendamentosAdmin(),
+      ]);
       setClientes(lista);
+      setAgendamentosRelatorio(agendamentos);
     } catch (error) {
       setClientes([]);
       setErroClientes(
@@ -250,6 +302,20 @@ export function AdminDashboardPage() {
       })
       .finally(() => {
         if (ativo) setIsLoadingRelatorio(false);
+      });
+    void listarBloqueiosAdmin()
+      .then((lista) => {
+        if (ativo) {
+          setBloqueiosAgenda(lista);
+          setErroBloqueiosAgenda(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (ativo) {
+          setErroBloqueiosAgenda(
+            error instanceof Error ? error.message : 'Não foi possível carregar os bloqueios.',
+          );
+        }
       });
     return () => {
       ativo = false;
@@ -345,6 +411,14 @@ export function AdminDashboardPage() {
 
   const { currentUser, logout } = useAuth();
   const navigate = useNavigate();
+  const servicosAtivos = servicos.filter((servico) => servico.active);
+  const clientesFiltradosPresencial = clientes.filter((cliente) => {
+    const busca = normalizarBuscaCliente(buscaClientePresencial);
+    if (!busca) return true;
+    return normalizarBuscaCliente(`${cliente.nome} ${cliente.email} ${cliente.telefone}`).includes(
+      busca,
+    );
+  });
 
   const handleSelectSection = (section: AdminSection) => {
     setActiveSection(section);
@@ -366,9 +440,22 @@ export function AdminDashboardPage() {
     setPresencialErro(null);
     setPresencialAvaliacaoBloqueio(null);
     setPresencialClienteId('');
-    setPresencialServicoId(servicos[0]?.id ?? 'srv-1');
-    setPresencialDataHora(obterDataHoraPresencialInicial());
+    setBuscaClientePresencial('');
+    setListaClientesPresencialAberta(false);
+    setPresencialServicoId(servicosAtivos[0]?.id ?? '');
+    const valorInicial = obterDataHoraPresencialInicial();
+    setPresencialDataHora(valorInicial);
     setModalPresencialAberto(true);
+    void buscarHorariosFuncionamento()
+      .then((horarios) => {
+        setHorariosPresenciais(horarios);
+        setPresencialDataHora((valorAtual) =>
+          valorAtual === valorInicial ? obterDataHoraPresencialInicial(horarios) : valorAtual,
+        );
+      })
+      .catch(() => {
+        // Mantém um horário inicial de contingência se a configuração não estiver disponível.
+      });
   };
 
   const handleAbrirEdicaoAgendamento = (agendamento: SharedAgendamento) => {
@@ -377,6 +464,8 @@ export function AdminDashboardPage() {
     setAgendamentoParaEdicao(agendamento);
     setMotivoAlteracao('');
     setPresencialClienteId(agendamento.clienteId);
+    setBuscaClientePresencial(agendamento.clienteNome);
+    setListaClientesPresencialAberta(false);
     setPresencialServicoId(agendamento.servicoId);
     setPresencialDataHora(formatarDataHoraLocalInput(agendamento.dataHoraInicio));
     setModalPresencialAberto(true);
@@ -384,6 +473,8 @@ export function AdminDashboardPage() {
 
   const handleSelecionarClientePresencial = async (selectedId: string) => {
     setPresencialClienteId(selectedId);
+    setBuscaClientePresencial(clientes.find((cliente) => cliente.id === selectedId)?.nome ?? '');
+    setListaClientesPresencialAberta(false);
     setPresencialErro(null);
     setPresencialAvaliacaoBloqueio(null);
 
@@ -443,6 +534,43 @@ export function AdminDashboardPage() {
     }
   };
 
+  const handleConcluirAgendamento = async (agendamento: SharedAgendamento) => {
+    setAgendaFeedback(null);
+    setConfirmingAgendaId(agendamento.id);
+
+    try {
+      const resposta = await atualizarStatusAgendamentoBackend({
+        agendamentoId: agendamento.id,
+        novoStatus: 'concluido',
+      });
+
+      if (!resposta.sucesso) {
+        setAgendaFeedback({
+          tipo: 'erro',
+          texto: resposta.erro || 'Não foi possível registrar o atendimento como realizado.',
+          clienteId: agendamento.clienteId,
+        });
+        return;
+      }
+
+      setAgendamentosRelatorio((prev) =>
+        prev.map((item) => (item.id === agendamento.id ? { ...item, status: 'concluido' } : item)),
+      );
+      setAgendaItems((prev) =>
+        prev.map((item) => (item.id === agendamento.id ? { ...item, status: 'concluido' } : item)),
+      );
+      setAgendaFeedback({
+        tipo: 'sucesso',
+        texto: `Atendimento de ${agendamento.clienteNome} registrado como realizado.`,
+      });
+
+      const indicadoresAtualizados = await consultarPainelIndicadoresAdmin();
+      if (indicadoresAtualizados) setPainelIndicadores(indicadoresAtualizados);
+    } finally {
+      setConfirmingAgendaId(null);
+    }
+  };
+
   const handleCriarAgendamentoPresencial = async (e: FormEvent) => {
     e.preventDefault();
     setPresencialErro(null);
@@ -454,7 +582,7 @@ export function AdminDashboardPage() {
       return;
     }
 
-    const servicoSelecionado = servicos.find((s) => s.id === presencialServicoId) ?? servicos[0];
+    const servicoSelecionado = servicosAtivos.find((s) => s.id === presencialServicoId);
     if (!servicoSelecionado) {
       setPresencialErro('Nenhum serviço está cadastrado no catálogo.');
       return;
@@ -721,21 +849,38 @@ export function AdminDashboardPage() {
                 )}
                 <AdminAgendaCalendario
                   agendamentos={agendamentosRelatorio}
+                  bloqueios={bloqueiosAgenda}
                   isLoading={isLoadingRelatorio}
-                  error={erroAgendamentosRelatorio}
+                  error={erroAgendamentosRelatorio ?? erroBloqueiosAgenda}
                   onEditAppointment={handleAbrirEdicaoAgendamento}
+                  onCompleteAppointment={(appointment) =>
+                    void handleConcluirAgendamento(appointment)
+                  }
                   onRefresh={() => {
                     setIsLoadingRelatorio(true);
                     setErroAgendamentosRelatorio(null);
-                    void buscarAgendamentosAdmin()
-                      .then(setAgendamentosRelatorio)
-                      .catch((error: unknown) =>
-                        setErroAgendamentosRelatorio(
-                          error instanceof Error
-                            ? error.message
-                            : 'Não foi possível carregar a agenda.',
-                        ),
-                      )
+                    setErroBloqueiosAgenda(null);
+                    void Promise.allSettled([buscarAgendamentosAdmin(), listarBloqueiosAdmin()])
+                      .then(([appointments, blocks]) => {
+                        if (appointments.status === 'fulfilled') {
+                          setAgendamentosRelatorio(appointments.value);
+                        } else {
+                          setErroAgendamentosRelatorio(
+                            appointments.reason instanceof Error
+                              ? appointments.reason.message
+                              : 'Não foi possível carregar a agenda.',
+                          );
+                        }
+                        if (blocks.status === 'fulfilled') {
+                          setBloqueiosAgenda(blocks.value);
+                        } else {
+                          setErroBloqueiosAgenda(
+                            blocks.reason instanceof Error
+                              ? blocks.reason.message
+                              : 'Não foi possível carregar os bloqueios.',
+                          );
+                        }
+                      })
                       .finally(() => setIsLoadingRelatorio(false));
                   }}
                 />
@@ -952,7 +1097,7 @@ export function AdminDashboardPage() {
         {activeSection === 'clientes' && (
           <section id="admin-panel-clientes" aria-labelledby="admin-tab-clientes">
             <AdminClientsList
-              clients={clientes}
+              clients={clientesComAtendimentosDoMes}
               isLoading={isLoadingClientes}
               error={erroClientes}
               onRefresh={carregarClientes}
@@ -1270,26 +1415,71 @@ export function AdminDashboardPage() {
               <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
                 <div>
                   <label
-                    htmlFor="presencial-cliente-select"
+                    htmlFor="presencial-cliente-busca"
                     className="block text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]"
                   >
                     Cliente cadastrado
                   </label>
-                  <select
-                    id="presencial-cliente-select"
-                    required
-                    disabled={Boolean(agendamentoParaEdicao)}
-                    value={presencialClienteId}
-                    onChange={(e) => void handleSelecionarClientePresencial(e.target.value)}
-                    className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--color-border-default)] bg-white px-3.5 py-2.5 text-sm focus:border-[var(--color-brand-deep)] focus:outline-hidden disabled:bg-gray-100"
-                  >
-                    <option value="">Selecione um cliente cadastrado</option>
-                    {clientes.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.nome}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative mt-1.5">
+                    <input
+                      id="presencial-cliente-busca"
+                      type="search"
+                      required
+                      disabled={Boolean(agendamentoParaEdicao)}
+                      value={buscaClientePresencial}
+                      placeholder={
+                        isLoadingClientes
+                          ? 'Carregando clientes…'
+                          : 'Buscar por nome, e-mail ou telefone'
+                      }
+                      autoComplete="off"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded={listaClientesPresencialAberta && !agendamentoParaEdicao}
+                      aria-controls="presencial-clientes-lista"
+                      onFocus={() => setListaClientesPresencialAberta(true)}
+                      onChange={(event) => {
+                        setBuscaClientePresencial(event.target.value);
+                        setPresencialClienteId('');
+                        setPresencialAvaliacaoBloqueio(null);
+                        setListaClientesPresencialAberta(true);
+                      }}
+                      className="min-h-11 w-full rounded-xl border border-[var(--color-border-default)] bg-white px-3.5 py-2.5 text-sm focus:border-[var(--color-brand-deep)] focus:outline-hidden disabled:bg-gray-100"
+                    />
+                    {listaClientesPresencialAberta && !agendamentoParaEdicao && (
+                      <ul
+                        id="presencial-clientes-lista"
+                        role="listbox"
+                        aria-label="Resultados de clientes"
+                        className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-[var(--color-border-default)] bg-white p-1 shadow-lg"
+                      >
+                        {clientesFiltradosPresencial.length > 0 ? (
+                          clientesFiltradosPresencial.map((cliente) => (
+                            <li key={cliente.id}>
+                              <button
+                                type="button"
+                                role="option"
+                                aria-selected={presencialClienteId === cliente.id}
+                                onClick={() => void handleSelecionarClientePresencial(cliente.id)}
+                                className="flex min-h-12 w-full flex-col items-start rounded-lg px-3 py-2 text-left hover:bg-[var(--color-brand-soft)] focus:bg-[var(--color-brand-soft)] focus:outline-hidden"
+                              >
+                                <span className="text-sm font-semibold text-[var(--color-text-primary)]">
+                                  {cliente.nome}
+                                </span>
+                                <span className="text-xs text-[var(--color-text-secondary)]">
+                                  {cliente.email} · {cliente.telefone}
+                                </span>
+                              </button>
+                            </li>
+                          ))
+                        ) : (
+                          <li className="px-3 py-3 text-sm text-[var(--color-text-secondary)]">
+                            Nenhum cliente encontrado para essa busca.
+                          </li>
+                        )}
+                      </ul>
+                    )}
+                  </div>
                 </div>
 
                 {presencialAvaliacaoBloqueio?.bloqueado && (
@@ -1323,17 +1513,32 @@ export function AdminDashboardPage() {
                   </label>
                   <select
                     id="presencial-servico-select"
+                    required
                     disabled={Boolean(agendamentoParaEdicao)}
                     value={presencialServicoId}
                     onChange={(e) => setPresencialServicoId(e.target.value)}
                     className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--color-border-default)] bg-white px-3.5 py-2.5 text-sm focus:border-[var(--color-brand-deep)] focus:outline-hidden disabled:bg-gray-100"
                   >
-                    {servicos.map((s) => (
+                    {!agendamentoParaEdicao && <option value="">Selecione um serviço ativo</option>}
+                    {servicosAtivos.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} — R$ {(s.priceInCents / 100).toFixed(2).replace('.', ',')}
                       </option>
                     ))}
+                    {agendamentoParaEdicao &&
+                      !servicosAtivos.some((s) => s.id === presencialServicoId) && (
+                        <option value={presencialServicoId}>
+                          {servicos.find((s) => s.id === presencialServicoId)?.name ??
+                            agendamentoParaEdicao.servicoNome}{' '}
+                          (inativo — atendimento existente)
+                        </option>
+                      )}
                   </select>
+                  {!agendamentoParaEdicao && servicosAtivos.length === 0 && (
+                    <p className="mt-1.5 text-xs text-[var(--color-error-text)]">
+                      Não há serviços ativos disponíveis para um novo agendamento.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1349,7 +1554,21 @@ export function AdminDashboardPage() {
                     required
                     min={new Date().toISOString().slice(0, 16)}
                     value={presencialDataHora}
-                    onChange={(e) => setPresencialDataHora(e.target.value)}
+                    onChange={(e) => {
+                      const novoValor = e.target.value;
+                      const dataMudou = novoValor.slice(0, 10) !== presencialDataHora.slice(0, 10);
+                      if (dataMudou) {
+                        const inicio = obterInicioJornada(
+                          novoValor.slice(0, 10),
+                          horariosPresenciais,
+                        );
+                        setPresencialDataHora(
+                          inicio ? `${novoValor.slice(0, 10)}T${inicio}` : novoValor,
+                        );
+                      } else {
+                        setPresencialDataHora(novoValor);
+                      }
+                    }}
                     className="mt-1.5 min-h-11 w-full rounded-xl border border-[var(--color-border-default)] px-3.5 py-2.5 text-sm focus:border-[var(--color-brand-deep)] focus:outline-none"
                   />
                 </div>

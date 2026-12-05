@@ -57,6 +57,9 @@ function AdminServiceFormDialog({ serviceToEdit, onClose, onSave }: AdminService
   const [descricao, setDescricao] = useState(serviceToEdit?.description ?? '');
   const [ativo, setAtivo] = useState(serviceToEdit?.active ?? true);
   const [categoria, setCategoria] = useState(serviceToEdit?.category || 'Corporal');
+  const [exigeLiberacaoMedica, setExigeLiberacaoMedica] = useState(
+    serviceToEdit?.exigeLiberacaoMedica === true,
+  );
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -158,6 +161,7 @@ function AdminServiceFormDialog({ serviceToEdit, onClose, onSave }: AdminService
       descricao,
       ativo,
       categoria,
+      exigeLiberacaoMedica,
     });
 
     if (!validacao.success) {
@@ -185,6 +189,7 @@ function AdminServiceFormDialog({ serviceToEdit, onClose, onSave }: AdminService
         descricao: validacao.data.descricao,
         ativo: validacao.data.ativo,
         categoria: validacao.data.categoria,
+        exigeLiberacaoMedica: validacao.data.exigeLiberacaoMedica,
       });
       onClose();
     } catch (err) {
@@ -541,6 +546,31 @@ function AdminServiceFormDialog({ serviceToEdit, onClose, onSave }: AdminService
                   {errors.descricao}
                 </p>
               )}
+            </div>
+
+            {/* Checkbox de Ativo */}
+            <div className="rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-bg)] p-3 sm:p-4">
+              <label
+                htmlFor="exigeLiberacaoMedica"
+                className="flex cursor-pointer items-start gap-3"
+              >
+                <input
+                  id="exigeLiberacaoMedica"
+                  name="exigeLiberacaoMedica"
+                  type="checkbox"
+                  checked={exigeLiberacaoMedica}
+                  onChange={(e) => setExigeLiberacaoMedica(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--color-border-default)] text-[var(--color-brand-deep)] focus:ring-[var(--color-brand-deep)]"
+                />
+                <div>
+                  <span className="text-sm font-semibold text-[var(--color-text-primary)]">
+                    Exigir liberação médica para este serviço
+                  </span>
+                  <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
+                    Clientes com liberação pendente não poderão reservar este procedimento.
+                  </p>
+                </div>
+              </label>
             </div>
 
             {/* Checkbox de Ativo */}

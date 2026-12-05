@@ -65,25 +65,20 @@ describe('AdminFilaLembretesWhatsApp', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Acesso negado');
   });
 
-  it('abre o WhatsApp e persiste o estado do lembrete no Firestore', async () => {
+  it('abre a mensagem pronta sem marcar como enviada antes da confirmação manual', async () => {
     const spyOpen = vi.spyOn(window, 'open').mockImplementation(() => null);
     render(<AdminFilaLembretesWhatsApp />);
     fireEvent.click(await screen.findByTestId('abrir-whatsapp-btn-ag-1'));
-    await waitFor(() =>
-      expect(salvarEstadoMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          agendamentoId: 'ag-1',
-          status: 'enviado',
-          dataHoraInicio: MOCK_FILA[0]?.dataHoraInicio,
-        }),
-      ),
-    );
     expect(spyOpen).toHaveBeenCalledWith(
       expect.stringContaining('https://wa.me/5511987654321?text='),
       '_blank',
       'noopener,noreferrer',
     );
-    expect(await screen.findByTestId('status-badge-ag-1')).toHaveTextContent('Lembrete Enviado');
+    expect(await screen.findByTestId('whatsapp-aberto-toast')).toHaveTextContent(
+      'Depois de enviá-la, volte aqui e marque o lembrete como enviado.',
+    );
+    expect(screen.getByTestId('status-badge-ag-1')).toHaveTextContent('Pendente');
+    expect(salvarEstadoMock).not.toHaveBeenCalled();
     spyOpen.mockRestore();
   });
 

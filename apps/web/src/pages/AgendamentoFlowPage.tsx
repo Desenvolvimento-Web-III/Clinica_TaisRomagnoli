@@ -103,6 +103,7 @@ export function AgendamentoFlowPage() {
   const [horariosBackendState, setHorariosBackendState] = useState<{
     key: string;
     slots: string[];
+    motivosBloqueioDia: string[];
   } | null>(null);
   const [agendamentoAguardandoPix, setAgendamentoAguardandoPix] = useState<ReturnType<
     typeof mapBackendAgendamentoToUi
@@ -240,15 +241,21 @@ export function AgendamentoFlowPage() {
       if (!dataSelecionada || !servicoAtual) return;
       setErroDisponibilidade(null);
       try {
-        const slots = await consultarHorariosDisponiveis({
+        const disponibilidade = await consultarHorariosDisponiveis({
           data: dataSelecionada,
           duracaoMinutos: duracaoAtual,
           servicoId: selectedServiceId,
         });
-        if (ativo) setHorariosBackendState({ key: horariosQueryKey, slots });
+        if (ativo) {
+          setHorariosBackendState({
+            key: horariosQueryKey,
+            slots: disponibilidade.horarios,
+            motivosBloqueioDia: disponibilidade.motivosBloqueioDia,
+          });
+        }
       } catch (error) {
         if (ativo) {
-          setHorariosBackendState({ key: horariosQueryKey, slots: [] });
+          setHorariosBackendState({ key: horariosQueryKey, slots: [], motivosBloqueioDia: [] });
           setErroDisponibilidade(
             error instanceof Error && error.message !== 'Failed to fetch'
               ? error.message
@@ -265,6 +272,8 @@ export function AgendamentoFlowPage() {
 
   const horariosDisponiveis =
     horariosBackendState?.key === horariosQueryKey ? horariosBackendState.slots : [];
+  const motivosBloqueioDia =
+    horariosBackendState?.key === horariosQueryKey ? horariosBackendState.motivosBloqueioDia : [];
   const horariosCarregando = Boolean(
     dataSelecionada && servicoAtual && horariosBackendState?.key !== horariosQueryKey,
   );
@@ -406,7 +415,7 @@ export function AgendamentoFlowPage() {
       );
       return;
     }
-    if (avaliacaoContraindicacao?.bloqueado) {
+    if (servicoAtual.exigeLiberacaoMedica && avaliacaoContraindicacao?.bloqueado) {
       setErroPagamento(
         'Este atendimento exige liberação médica prévia antes de confirmar a reserva.',
       );
@@ -548,6 +557,7 @@ export function AgendamentoFlowPage() {
           horarioSelecionado={horarioSelecionado}
           horariosDisponiveis={horariosDisponiveis}
           horariosGradeDia={horariosGradeDia}
+          motivosBloqueioDia={motivosBloqueioDia}
           horariosCarregando={horariosCarregando}
           diasAtivosClinica={configuracaoHorarios.dias
             .filter((dia) => dia.ativo && dia.turnos.length > 0)
@@ -764,7 +774,7 @@ export function AgendamentoFlowPage() {
       </header>
 
       <main className="mx-auto mt-6 max-w-4xl px-4 sm:px-6">
-        {avaliacaoContraindicacao?.bloqueado && (
+        {servicoAtual.exigeLiberacaoMedica && avaliacaoContraindicacao?.bloqueado && (
           <aside
             role="status"
             data-testid="aviso-liberacao-medica-agendamento"

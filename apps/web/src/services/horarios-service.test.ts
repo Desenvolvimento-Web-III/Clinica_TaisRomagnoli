@@ -16,7 +16,10 @@ describe('horarios-service', () => {
   it('consulta disponibilidade nas Cloud Functions', async () => {
     const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,
-      json: async () => ({ sucesso: true, dados: { horarios: ['08:00', '08:30'] } }),
+      json: async () => ({
+        sucesso: true,
+        dados: { horarios: ['08:00', '08:30'], motivosBloqueioDia: ['Compromisso pessoal'] },
+      }),
     } as Response);
     const horarios = await consultarHorariosDisponiveis({
       data: '2026-11-25',
@@ -24,7 +27,10 @@ describe('horarios-service', () => {
       servicoId: 'reiki',
     });
 
-    expect(horarios).toEqual(['08:00', '08:30']);
+    expect(horarios).toEqual({
+      horarios: ['08:00', '08:30'],
+      motivosBloqueioDia: ['Compromisso pessoal'],
+    });
     expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/obterHorariosDisponiveis?'));
   });
 });

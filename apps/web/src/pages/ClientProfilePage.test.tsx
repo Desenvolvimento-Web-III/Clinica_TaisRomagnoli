@@ -104,10 +104,11 @@ describe('ClientProfilePage', () => {
 
     // Valida switches
     const whatsappSwitch = screen.getByRole('switch', { name: /notificações por whatsapp/i });
-    const emailSwitch = screen.getByRole('switch', { name: /notificações por e-mail/i });
 
     expect(whatsappSwitch).toHaveAttribute('aria-checked', 'true');
-    expect(emailSwitch).toHaveAttribute('aria-checked', 'false');
+    expect(
+      screen.queryByRole('switch', { name: /notificações por e-mail/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('exibe erros ao submeter dados inválidos de nome e telefone', async () => {
@@ -217,13 +218,14 @@ describe('ClientProfilePage', () => {
     const nomeInput = await screen.findByLabelText(/nome completo/i);
     const telefoneInput = screen.getByLabelText(/telefone \/ whatsapp/i);
     const cpfInput = screen.getByLabelText(/^cpf$/i);
-    const emailSwitch = screen.getByRole('switch', { name: /notificações por e-mail/i });
     const salvarButton = screen.getByRole('button', { name: /salvar alterações/i });
+    expect(
+      screen.queryByRole('switch', { name: /notificações por e-mail/i }),
+    ).not.toBeInTheDocument();
 
     fireEvent.change(nomeInput, { target: { value: 'Maria Santos Silva' } });
     fireEvent.change(telefoneInput, { target: { value: '11912345678' } });
     fireEvent.change(cpfInput, { target: { value: '52998224725' } });
-    fireEvent.click(emailSwitch); // Desativa e-mail
     fireEvent.click(salvarButton);
 
     await waitFor(() => {
@@ -241,7 +243,7 @@ describe('ClientProfilePage', () => {
         cpf: '52998224725',
         preferenciasContato: {
           whatsapp: true,
-          email: false,
+          email: true,
           lembretesAgendamento: true,
         },
       }),

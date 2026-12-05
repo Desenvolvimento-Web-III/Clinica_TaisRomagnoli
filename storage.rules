@@ -2,6 +2,28 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && (
+          ('role' in request.auth.token && request.auth.token.role == 'admin')
+          || ('admin' in request.auth.token && request.auth.token.admin == true)
+        );
+    }
+
+    match /liberacoes-medicas/{clienteId}/documento {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == clienteId);
+      allow create, update: if isSignedIn()
+        && request.auth.uid == clienteId
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|image/jpeg|image/png');
+      allow delete: if false;
+    }
+
     match /{path=**} {
       allow read, write: if false;
     }

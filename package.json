@@ -28,8 +28,9 @@
     "format:check": "prettier . --check",
     "typecheck": "npm run build -w @clinica/shared && npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "test:rules:unit": "vitest run --config vitest.rules.config.ts",
-    "test:rules": "firebase emulators:exec --project demo-clinica-local --only firestore \"npm run test:rules:unit\"",
+    "test:rules:unit": "vitest run --configLoader runner --config vitest.rules.config.ts",
+    "test:rules": "firebase emulators:exec --project demo-clinica-local --only firestore,storage \"npm run test:rules:unit\"",
+    "test:storage-rules": "firebase emulators:exec --project demo-clinica-local --only storage \"npm run test:rules:unit -- tests/rules/storage-liberacao-medica.test.ts\"",
     "test:e2e": "npm run test:e2e -w @clinica/web",
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run test:rules && npm run build"
   },

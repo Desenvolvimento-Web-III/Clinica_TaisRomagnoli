@@ -18,9 +18,11 @@ Este documento registra decisões; não representa funcionalidades implementadas
 - Notificações internas poderão ser automáticas.
 - O intervalo padrão será de 30 minutos.
 - Terças e domingos são configurações atuais, nunca valores fixos no código.
+- Quando uma data estiver bloqueada integralmente pela clínica, o motivo cadastrado pela administradora será exibido ao cliente junto ao resumo da data; motivos de bloqueios parciais permanecem internos.
 - Somente o cliente dono da ficha e a administradora acessarão a ficha de avaliação.
 - Clientes recém-cadastrados ou sem telefone/anamnese completos serão direcionados ao perfil; clientes com cadastro completo entrarão pela área de serviços.
-- A ficha de anamnese completa é obrigatória para reservar qualquer serviço. O aviso de pendência permanece nas notificações até o salvamento confirmado pelo servidor.
+- A ficha de anamnese completa é obrigatória para reservar qualquer serviço. A exigência de liberação médica é configurada por serviço no catálogo; clientes com ficha completa não serão bloqueados por condições médicas ao reservar serviços que não exigem liberação. Quando a administradora solicita liberação, o cliente recebe uma notificação interna e pode anexar um documento PDF, JPG ou PNG de até 10 MB na ficha; o cliente e a administradora podem consultar o anexo.
+- O aviso de ficha incompleta permanece nas notificações até o salvamento confirmado pelo servidor.
 
 ## Indicadores administrativos previstos
 

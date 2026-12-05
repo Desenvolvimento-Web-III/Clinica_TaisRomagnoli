@@ -78,10 +78,16 @@ describe('AdminClientProfilePage', () => {
       .closest('section');
     expect(history).not.toBeNull();
     expect(within(history!).getByText('Massagem relaxante')).toBeInTheDocument();
+    expect(
+      within(history!).getByRole('region', { name: 'Lista do histórico de atendimentos' }),
+    ).toHaveClass('max-h-[60vh]', 'overflow-y-auto');
 
     const payments = screen.getByRole('heading', { name: 'Pagamentos' }).closest('section');
     expect(payments).not.toBeNull();
     expect(within(payments!).getByText('R$ 36,00')).toBeInTheDocument();
+    expect(
+      within(payments!).getByRole('region', { name: 'Lista de pagamentos do cliente' }),
+    ).toHaveClass('max-h-[60vh]', 'overflow-y-auto');
 
     const anamnesis = screen.getByRole('heading', { name: 'Anamnese' }).closest('section');
     expect(anamnesis).not.toBeNull();
@@ -93,6 +99,28 @@ describe('AdminClientProfilePage', () => {
 
     expect(
       screen.getByText('O cliente ainda não preencheu a ficha de anamnese.'),
+    ).toBeInTheDocument();
+  });
+
+  it('exibe o documento de liberação médica anexado à ficha no perfil administrativo', () => {
+    renderPage({
+      ...profile,
+      anamnesis: {
+        ...profile.anamnesis!,
+        liberacaoMedicaArquivo: {
+          nomeArquivo: 'atestado-medico.pdf',
+          contentType: 'application/pdf',
+          tamanhoBytes: 2048,
+          caminhoStorage: 'liberacoes-medicas/client-1/documento',
+          enviadoEm: '2026-08-10T12:00:00-03:00',
+        },
+      },
+    });
+
+    const medicalRelease = screen.getByTestId('anamnese-liberacao-medica-section');
+    expect(medicalRelease).toHaveTextContent('atestado-medico.pdf');
+    expect(
+      within(medicalRelease).getByRole('button', { name: 'Abrir documento' }),
     ).toBeInTheDocument();
   });
 
