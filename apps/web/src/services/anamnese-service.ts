@@ -25,9 +25,7 @@ export async function salvarFichaAnamneseApi(
   }
 
   try {
-    const apiBaseUrl =
-      environment.availabilityApiBaseUrl ??
-      (environment.useFirebaseEmulators ? getFunctionsBaseUrl() : null);
+    const apiBaseUrl = environment.availabilityApiBaseUrl;
     if (!apiBaseUrl) {
       return {
         sucesso: false,
@@ -134,7 +132,17 @@ export async function atualizarLiberacaoMedicaApi(
   }
 
   try {
-    const url = `${getFunctionsBaseUrl()}/atualizarLiberacaoMedica`;
+    const apiBaseUrl =
+      environment.availabilityApiBaseUrl ??
+      (environment.useFirebaseEmulators ? getFunctionsBaseUrl() : null);
+    if (!apiBaseUrl) {
+      return {
+        sucesso: false,
+        erro: 'A API segura para atualizar a liberação médica não está configurada.',
+      };
+    }
+
+    const url = `${apiBaseUrl}/atualizarLiberacaoMedica`;
     const response = await fetch(url, {
       method: 'POST',
       headers: {

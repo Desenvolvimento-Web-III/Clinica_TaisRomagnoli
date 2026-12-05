@@ -8,6 +8,7 @@ import {
   atualizarStatusAgendamento,
   cancelarAgendamentoExistente,
 } from '../src/modules/agendamentos/agendamentos-service.js';
+import { registrarLiberacaoMedicaService } from '../src/modules/anamnese/anamnese-service.js';
 import { createCoolifyApi } from '../src/coolify-availability-api.js';
 
 const ALLOWED_ORIGIN = 'https://clinica.kndevs.tech';
@@ -44,6 +45,65 @@ afterEach(async () => {
 });
 
 describe('Coolify API de disponibilidade', () => {
+  it('atualiza liberação médica para administradora autenticada e registra auditoria', async () => {
+    const ficha = { clienteId: 'cliente-1', liberacaoMedicaAprovada: true } as never;
+    const updateMedicalRelease = vi
+      .fn<typeof registrarLiberacaoMedicaService>()
+      .mockResolvedValue(ficha);
+    const writeAudit = vi.fn().mockResolvedValue(undefined);
+    const baseUrl = await startServer({ updateMedicalRelease, writeAudit });
+
+    const response = await fetch(`${baseUrl}/atualizarLiberacaoMedica`, {
+      method: 'POST',
+      headers: {
+        Origin: ALLOWED_ORIGIN,
+        Authorization: 'Bearer admin-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ clienteId: 'cliente-1', aprovada: true }),
+    });
+    const body = (await response.json()) as { sucesso: boolean; dados: typeof ficha };
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({
+      sucesso: true,
+      mensagem: 'Liberação médica atualizada com sucesso.',
+      dados: ficha,
+    });
+    expect(updateMedicalRelease).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: { clienteId: 'cliente-1', aprovada: true },
+        usuarioAutenticado: expect.objectContaining({ uid: 'user-1', isAdmin: true }),
+      }),
+    );
+    expect(writeAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        acao: 'anamnese.liberacao_medica_atualizada',
+        recursoId: 'cliente-1',
+      }),
+    );
+  });
+
+  it('nega atualização de liberação médica para cliente e não chama o serviço', async () => {
+    const updateMedicalRelease = vi.fn<typeof registrarLiberacaoMedicaService>();
+    const baseUrl = await startServer({
+      authVerifier: verifierFor({ role: 'client', admin: false }),
+      updateMedicalRelease,
+    });
+
+    const response = await fetch(`${baseUrl}/atualizarLiberacaoMedica`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer cliente-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ clienteId: 'cliente-1', aprovada: true }),
+    });
+
+    expect(response.status).toBe(403);
+    expect(updateMedicalRelease).not.toHaveBeenCalled();
+  });
+
   it.each(['/solicitarAgendamento', '/alterarAgendamento'])(
     'exige login para POST %s',
     async (path) => {

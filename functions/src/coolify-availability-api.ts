@@ -12,6 +12,7 @@ import { FirestoreAnamneseRepository } from './modules/anamnese/anamnese-reposit
 import {
   AnamneseBusinessError,
   salvarFichaAnamneseService,
+  registrarLiberacaoMedicaService,
 } from './modules/anamnese/anamnese-service.js';
 import { FirestoreAuditoriaRepository } from './modules/auditoria/auditoria-repository.js';
 import { registrarAuditoria } from './modules/auditoria/auditoria-service.js';
@@ -35,6 +36,7 @@ import {
   cancelarAgendamentoInputSchema,
   atualizarStatusAgendamentoInputSchema,
   salvarFichaAnamneseInputSchema,
+  registrarLiberacaoMedicaInputSchema,
 } from '@clinica/shared';
 import {
   obterHorarios,
@@ -143,6 +145,7 @@ interface CoolifyApiDependencies {
     params: ParametrosCalculoIndicadores,
   ) => ReturnType<typeof calcularOitoIndicadoresPainel>;
   writeAudit: (input: AuditInput) => Promise<unknown>;
+  updateMedicalRelease: typeof registrarLiberacaoMedicaService;
 }
 
 export function createCoolifyApi(
@@ -166,6 +169,7 @@ export function createCoolifyApi(
   const writeAudit =
     overrides.writeAudit ??
     ((input: AuditInput) => registrarAuditoria(input, new FirestoreAuditoriaRepository()));
+  const updateMedicalRelease = overrides.updateMedicalRelease ?? registrarLiberacaoMedicaService;
 
   return createServer(async (request, response) => {
     if (!applyCors(request, response)) return;
@@ -248,6 +252,74 @@ export function createCoolifyApi(
     }
 
     if (url.pathname === '/salvarFichaAnamnese' && request.method !== 'POST') {
+      response.setHeader('Allow', 'POST, OPTIONS');
+      sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
+      return;
+    }
+
+    if (url.pathname === '/atualizarLiberacaoMedica' && request.method === 'POST') {
+      try {
+        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        exigirAdministrador(user);
+
+        const payload = registrarLiberacaoMedicaInputSchema.safeParse(await readJsonBody(request));
+        if (!payload.success) {
+          sendJson(response, 400, { error: 'Dados de liberação médica inválidos.' });
+          return;
+        }
+
+        const ficha = await updateMedicalRelease({
+          input: payload.data,
+          usuarioAutenticado: user,
+          repo: new FirestoreAnamneseRepository(firestore),
+        });
+
+        try {
+          await writeAudit({
+            usuarioId: user.uid,
+            usuarioEmail: user.email ?? null,
+            usuarioRole: 'admin',
+            acao: 'anamnese.liberacao_medica_atualizada',
+            recurso: 'anamneses',
+            recursoId: ficha.clienteId,
+            dadosAfetados: {
+              clienteId: ficha.clienteId,
+              aprovada: ficha.liberacaoMedicaAprovada,
+              exigeLiberacaoMedica: ficha.exigeLiberacaoMedica,
+            },
+            ip: request.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() ?? null,
+            userAgent: request.headers['user-agent'] ?? null,
+          });
+        } catch (error) {
+          console.error('Erro ao gravar auditoria da liberação médica:', error);
+        }
+
+        sendJson(response, 200, {
+          sucesso: true,
+          mensagem: 'Liberação médica atualizada com sucesso.',
+          dados: ficha,
+        });
+        return;
+      } catch (error) {
+        if (error instanceof AuthError || error instanceof AnamneseBusinessError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        if (error instanceof SyntaxError) {
+          sendJson(response, 400, { error: 'O corpo da requisição não contém JSON válido.' });
+          return;
+        }
+        if (error instanceof RequestBodyError) {
+          sendJson(response, error.statusCode, { error: error.message });
+          return;
+        }
+        console.error('Erro ao atualizar liberação médica no serviço Coolify:', error);
+        sendJson(response, 500, { error: 'Erro interno ao atualizar liberação médica.' });
+        return;
+      }
+    }
+
+    if (url.pathname === '/atualizarLiberacaoMedica' && request.method !== 'POST') {
       response.setHeader('Allow', 'POST, OPTIONS');
       sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
       return;
