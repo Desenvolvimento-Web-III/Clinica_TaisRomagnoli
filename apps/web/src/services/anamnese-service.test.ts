@@ -17,6 +17,7 @@ vi.mock('@/config/env', () => ({
   environment: {
     firebase: { projectId: 'demo-clinica-tests' },
     useFirebaseEmulators: true,
+    availabilityApiBaseUrl: 'https://api.clinica.test',
   },
 }));
 
@@ -163,7 +164,7 @@ describe('anamnese-service', () => {
     expect(res.sucesso).toBe(true);
     expect(res.dados?.liberacaoMedicaAprovada).toBe(true);
     expect(global.fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/atualizarLiberacaoMedica'),
+      'https://api.clinica.test/atualizarLiberacaoMedica',
       expect.objectContaining({
         method: 'POST',
         headers: expect.objectContaining({
