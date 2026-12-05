@@ -106,6 +106,7 @@ export interface ResultadoGradeHorariosDisponiveis {
   intervaloMinutos: number;
   slots: SlotDisponivel[];
   horarios: string[];
+  motivosBloqueioDia: string[];
 }
 
 /**
@@ -190,6 +191,7 @@ export async function consultarGradeHorariosDisponiveis(
         intervaloMinutos,
         slots: [],
         horarios: [],
+        motivosBloqueioDia: [],
       };
     }
   }
@@ -226,11 +228,22 @@ export async function consultarGradeHorariosDisponiveis(
     }
   }
 
+  const motivosBloqueioDia = bloqueios
+    .filter(
+      (bloqueio) =>
+        bloqueio.tipo === 'unico' &&
+        bloqueio.ativo &&
+        bloqueio.diaInteiro &&
+        bloqueio.data === parsed.data,
+    )
+    .map((bloqueio) => bloqueio.motivo);
+
   return {
     data: parsed.data,
     duracaoMinutos,
     intervaloMinutos,
     slots: slotsFinais,
     horarios: slotsFinais.map((s) => s.horaInicio),
+    motivosBloqueioDia,
   };
 }

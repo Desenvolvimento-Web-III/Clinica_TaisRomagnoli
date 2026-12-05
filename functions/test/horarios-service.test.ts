@@ -4,6 +4,7 @@ import {
   CONFIGURACAO_HORARIOS_PADRAO,
   type SalvarHorariosInput,
   type Agendamento,
+  type BloqueioAgenda,
   type ServicoModel,
 } from '@clinica/shared';
 import {
@@ -157,6 +158,35 @@ describe('horarios-service', () => {
       expect(resultado.horarios).toContain('11:00');
       expect(resultado.horarios).not.toContain('11:30'); // com 60 min ultrapassaria 12:00
       expect(resultado.horarios).toContain('14:00');
+    });
+
+    it('inclui o motivo dos bloqueios ativos de dia inteiro na data consultada', async () => {
+      const bloqueio: BloqueioAgenda = {
+        id: 'block-clinic-day',
+        tipo: 'unico',
+        data: '2026-11-16',
+        horaInicio: '00:00',
+        horaFim: '23:59',
+        diaInteiro: true,
+        motivo: 'Compromisso da clínica',
+        profissionalId: 'prof-tais-romagnoli',
+        ativo: true,
+        criadoPor: 'admin-1',
+        criadoEm: '2026-11-01T00:00:00.000Z',
+      };
+      await bloqueiosRepo.salvar(bloqueio);
+
+      const resultado = await consultarGradeHorariosDisponiveis(
+        { data: '2026-11-16', duracaoMinutos: 60 },
+        mockFirestore,
+        agendamentosRepo,
+        bloqueiosRepo,
+        horariosFixosRepo,
+        servicosRepo,
+      );
+
+      expect(resultado.horarios).toEqual([]);
+      expect(resultado.motivosBloqueioDia).toEqual(['Compromisso da clínica']);
     });
 
     it('busca duração a partir do serviço informado no catálogo', async () => {

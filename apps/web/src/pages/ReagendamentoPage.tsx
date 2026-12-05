@@ -262,8 +262,9 @@ function ReagendamentoPageContent({ userId }: ReagendamentoPageContentProps) {
       servicoId,
       profissionalId,
     })
-      .then((horarios) => {
+      .then((disponibilidade) => {
         if (!ativo) return;
+        const horarios = disponibilidade.horarios;
         setGradeHorarios({ data: dataSelecionadaEfetiva, horarios, erro: null });
         setHorarioSelecionado(horarios[0] || '');
       })

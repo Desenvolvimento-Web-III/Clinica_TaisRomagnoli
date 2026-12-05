@@ -140,7 +140,7 @@ describe('AgendamentoFlowPage', () => {
             );
           }
         }
-        return horarios;
+        return { horarios, motivosBloqueioDia: [] };
       },
     );
   });
@@ -950,11 +950,10 @@ describe('AgendamentoFlowPage', () => {
   });
 
   it('exibe como desativados no calendário os horários ocupados por outros agendamentos', async () => {
-    vi.spyOn(horariosService, 'consultarHorariosDisponiveis').mockResolvedValue([
-      '09:00',
-      '09:30',
-      '14:00',
-    ]);
+    vi.spyOn(horariosService, 'consultarHorariosDisponiveis').mockResolvedValue({
+      horarios: ['09:00', '09:30', '14:00'],
+      motivosBloqueioDia: [],
+    });
 
     await renderFlow('/agendar/massagem-relaxante');
 
