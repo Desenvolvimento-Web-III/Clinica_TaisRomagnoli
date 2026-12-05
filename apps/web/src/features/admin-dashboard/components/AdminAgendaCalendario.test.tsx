@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Agendamento, BloqueioAgenda } from '@clinica/shared';
 import { AdminAgendaCalendario } from './AdminAgendaCalendario';
 
@@ -47,10 +47,6 @@ function agendamentoEncerrado(): Agendamento {
 }
 
 describe('AdminAgendaCalendario', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it('exibe a visão semanal com os atendimentos do dia selecionado', () => {
     render(
       <AdminAgendaCalendario
@@ -131,25 +127,28 @@ describe('AdminAgendaCalendario', () => {
   });
 
   it('não oferece conclusão para atendimentos futuros', () => {
-    // Relógio fixo antes das 10h: o atendimento de hoje é sempre futuro.
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 7, 10, 8, 0, 0));
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 5, 10, 9, 0, 0, 0));
+      const appointment = agendamentoHoje();
+      const onCompleteAppointment = vi.fn();
+      render(
+        <AdminAgendaCalendario
+          bloqueios={[]}
+          agendamentos={[appointment]}
+          isLoading={false}
+          error={null}
+          onRefresh={vi.fn()}
+          onCompleteAppointment={onCompleteAppointment}
+        />,
+      );
 
-    const appointment = agendamentoHoje();
-    const onCompleteAppointment = vi.fn();
-    render(
-      <AdminAgendaCalendario
-        bloqueios={[]}
-        agendamentos={[appointment]}
-        isLoading={false}
-        error={null}
-        onRefresh={vi.fn()}
-        onCompleteAppointment={onCompleteAppointment}
-      />,
-    );
-
-    expect(screen.queryByTestId('concluir-agendamento-booking-today')).not.toBeInTheDocument();
-    expect(onCompleteAppointment).not.toHaveBeenCalled();
+      expect(screen.getByTestId('calendar-appointment-booking-today')).toBeInTheDocument();
+      expect(screen.queryByTestId('concluir-agendamento-booking-today')).not.toBeInTheDocument();
+      expect(onCompleteAppointment).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('marca em cinza a folga ativa de dia inteiro e informa o motivo', () => {

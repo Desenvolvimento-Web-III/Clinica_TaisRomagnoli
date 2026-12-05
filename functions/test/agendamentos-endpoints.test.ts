@@ -471,7 +471,15 @@ describe('cancelarAgendamento endpoint HTTP', () => {
         if (nomeColecao === 'anamneses') {
           return { doc: vi.fn().mockReturnValue(anamneseDocRef) };
         }
-        return { doc: vi.fn().mockReturnValue(agDocRef) };
+        const queryChain = {
+          where: vi.fn(),
+          get: vi.fn().mockResolvedValue({ docs: [] }),
+        };
+        queryChain.where.mockReturnValue(queryChain);
+        return {
+          doc: vi.fn().mockReturnValue(agDocRef),
+          where: queryChain.where,
+        };
       });
 
       const req = createMockRequest({
@@ -545,7 +553,15 @@ describe('cancelarAgendamento endpoint HTTP', () => {
         if (nomeColecao === 'anamneses') {
           return { doc: vi.fn().mockReturnValue(anamneseDocRef) };
         }
-        return { doc: vi.fn().mockReturnValue(agDocRef) };
+        const queryChain = {
+          where: vi.fn(),
+          get: vi.fn().mockResolvedValue({ docs: [] }),
+        };
+        queryChain.where.mockReturnValue(queryChain);
+        return {
+          doc: vi.fn().mockReturnValue(agDocRef),
+          where: queryChain.where,
+        };
       });
 
       const req = createMockRequest({
