@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Agendamento, BloqueioAgenda } from '@clinica/shared';
 import { AdminAgendaCalendario } from './AdminAgendaCalendario';
 
@@ -47,6 +47,10 @@ function agendamentoEncerrado(): Agendamento {
 }
 
 describe('AdminAgendaCalendario', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('exibe a visão semanal com os atendimentos do dia selecionado', () => {
     render(
       <AdminAgendaCalendario
@@ -127,6 +131,10 @@ describe('AdminAgendaCalendario', () => {
   });
 
   it('não oferece conclusão para atendimentos futuros', () => {
+    // Relógio fixo antes das 10h: o atendimento de hoje é sempre futuro.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 7, 10, 8, 0, 0));
+
     const appointment = agendamentoHoje();
     const onCompleteAppointment = vi.fn();
     render(
