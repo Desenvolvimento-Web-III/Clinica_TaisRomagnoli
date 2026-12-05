@@ -3,7 +3,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import { marcarNotificacaoLidaInputSchema, type Agendamento } from '@clinica/shared';
-import { getHealthStatus } from './core/health-status.js';
+export { healthCheck } from './routes/health.routes.js';
 import {
   obterHorarios,
   salvarHorarios,
@@ -292,10 +292,6 @@ export {
   vincularProfissionalAoServicoService,
   listarServicosCatalogPorProfissional,
 };
-
-export const healthCheck = onRequest({ cors: false }, (_request, response) => {
-  response.status(200).json(getHealthStatus());
-});
 
 /**
  * Responde erros de regras de negócio ou de autenticação padronizados com o código HTTP adequado.
