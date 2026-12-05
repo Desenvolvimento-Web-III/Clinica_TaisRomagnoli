@@ -63,4 +63,23 @@ describe('BookingCalendar', () => {
     expect(screen.getByTestId('slot-hora-10:00')).toBeEnabled();
     expect(screen.getByTestId('slot-hora-12:00')).toBeEnabled();
   });
+
+  it('exibe ao lado do calendário o motivo do bloqueio integral informado pela clínica', () => {
+    render(
+      <BookingCalendar
+        dataSelecionada="2026-12-21"
+        horarioSelecionado=""
+        horariosDisponiveis={[]}
+        motivosBloqueioDia={['Compromisso da clínica']}
+        diasAtivosClinica={[1, 2, 3, 4, 5, 6]}
+        onSelectData={vi.fn()}
+        onSelectHorario={vi.fn()}
+        onConfirmar={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('motivos-bloqueio-dia')).toHaveTextContent(
+      'Motivo: Compromisso da clínica',
+    );
+  });
 });

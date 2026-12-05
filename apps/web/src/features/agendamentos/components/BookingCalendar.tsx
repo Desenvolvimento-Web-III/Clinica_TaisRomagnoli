@@ -5,6 +5,7 @@ interface BookingCalendarProps {
   horarioSelecionado: string; // 'HH:mm'
   horariosDisponiveis?: string[] | null;
   horariosGradeDia?: string[] | null;
+  motivosBloqueioDia?: string[];
   horariosCarregando?: boolean;
   diasLotados?: string[];
   diasAtivosClinica?: number[];
@@ -34,6 +35,7 @@ export function BookingCalendar({
   horarioSelecionado,
   horariosDisponiveis,
   horariosGradeDia,
+  motivosBloqueioDia = [],
   horariosCarregando = false,
   diasLotados,
   diasAtivosClinica,
@@ -601,6 +603,20 @@ export function BookingCalendar({
               <p className="mt-0.5 text-xs font-semibold text-[var(--color-brand-deep)]">
                 Horário: {horarioSelecionado}
               </p>
+
+              {motivosBloqueioDia.length > 0 && (
+                <div
+                  data-testid="motivos-bloqueio-dia"
+                  className="mt-3 rounded-xl border border-slate-300 bg-slate-100 p-3 text-xs text-slate-700"
+                >
+                  <p className="font-bold">Dia bloqueado pela clínica</p>
+                  {motivosBloqueioDia.map((motivo, index) => (
+                    <p key={`${motivo}-${index}`} className="mt-1">
+                      Motivo: {motivo}
+                    </p>
+                  ))}
+                </div>
+              )}
 
               {/* Nota Informativa */}
               <p className="mt-3 border-t border-[#DDD6FE] pt-3 text-xs leading-relaxed text-[var(--color-text-secondary)]">

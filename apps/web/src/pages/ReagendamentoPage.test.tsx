@@ -63,7 +63,10 @@ describe('ReagendamentoPage', () => {
       agendamentos: [agendamentoTeste],
       sincronizadoComBackend: true,
     });
-    mockConsultarGrade.mockResolvedValue(['10:00', '11:30', '14:00']);
+    mockConsultarGrade.mockResolvedValue({
+      horarios: ['10:00', '11:30', '14:00'],
+      motivosBloqueioDia: [],
+    });
     mockBuscarHorarios.mockResolvedValue({
       dias: [
         { dia: 0, ativo: false, turnos: [], intervaloMinutos: 30, intervalosManutencao: [] },
