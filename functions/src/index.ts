@@ -4,9 +4,20 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { onRequest } from 'firebase-functions/v2/https';
 import { marcarNotificacaoLidaInputSchema, type Agendamento } from '@clinica/shared';
 export { healthCheck } from './routes/health.routes.js';
+export {
+  obterHorariosFuncionamento,
+  atualizarHorariosFuncionamento,
+} from './routes/horarios.routes.js';
+import { extrairDadosRequisicao } from './controllers/http-request.controller.js';
+import { obterAuditoriaRepository } from './models/auditoria.model.js';
+import { registrarAuditoriaOperacao } from './services/auditoria-operacao.service.js';
+export {
+  definirAuditoriaRepositoryParaTestes,
+  obterAuditoriaRepository,
+} from './models/auditoria.model.js';
+export { registrarAuditoriaOperacao } from './services/auditoria-operacao.service.js';
 import {
   obterHorarios,
-  salvarHorarios,
   consultarGradeHorariosDisponiveis,
   HorariosBusinessError,
 } from './modules/horarios/horarios-service.js';
@@ -76,13 +87,9 @@ import {
   obterFichaAnamneseService,
   registrarLiberacaoMedicaService,
 } from './modules/anamnese/anamnese-service.js';
-import {
-  FirestoreAuditoriaRepository,
-  type AuditoriaRepository,
-} from './modules/auditoria/auditoria-repository.js';
+import { type AuditoriaRepository } from './modules/auditoria/auditoria-repository.js';
 import {
   AuditoriaBusinessError,
-  registrarAuditoria,
   listarLogsAuditoria,
 } from './modules/auditoria/auditoria-service.js';
 import {
@@ -96,7 +103,6 @@ import {
   listarPagamentosClienteService,
   confirmarPagamentoSinalService,
 } from './modules/pagamentos/pagamentos-service.js';
-import type { UsuarioRoleAuditoria } from '@clinica/shared';
 
 initializeApp();
 
@@ -321,20 +327,8 @@ function responderErroNegocio(
   return false;
 }
 
-let repositorioAuditoriaCompartilhado: AuditoriaRepository | null = null;
 let repositorioPagamentosCompartilhado: PagamentosRepository | null = null;
 let repositorioServicosCompartilhado: ServicosRepository | null = null;
-
-export function definirAuditoriaRepositoryParaTestes(repo: AuditoriaRepository | null): void {
-  repositorioAuditoriaCompartilhado = repo;
-}
-
-export function obterAuditoriaRepository(): AuditoriaRepository {
-  if (repositorioAuditoriaCompartilhado) {
-    return repositorioAuditoriaCompartilhado;
-  }
-  return new FirestoreAuditoriaRepository();
-}
 
 export function definirPagamentosRepositoryParaTestes(repo: PagamentosRepository | null): void {
   repositorioPagamentosCompartilhado = repo;
@@ -357,137 +351,6 @@ export function obterServicosRepository(): ServicosRepository {
   }
   return new FirestoreServicosRepository(getFirestore());
 }
-
-function extrairDadosRequisicao(request: { ip?: string; headers?: Record<string, unknown> }) {
-  const forwarded = request.headers ? request.headers['x-forwarded-for'] : undefined;
-  const ip =
-    typeof forwarded === 'string'
-      ? (forwarded.split(',')[0]?.trim() ?? null)
-      : (request.ip ?? null);
-  const userAgent =
-    request.headers && typeof request.headers['user-agent'] === 'string'
-      ? (request.headers['user-agent'] as string)
-      : null;
-  return { ip, userAgent };
-}
-
-export async function registrarAuditoriaOperacao(params: {
-  usuario: { uid: string; email?: string | null; role?: string | null } | null;
-  acao: string;
-  recurso: string;
-  recursoId: string;
-  dadosAfetados: Record<string, unknown>;
-  ip?: string | null;
-  userAgent?: string | null;
-}): Promise<void> {
-  try {
-    const role: UsuarioRoleAuditoria =
-      params.usuario?.role === 'admin'
-        ? 'admin'
-        : params.usuario?.role === 'cliente'
-          ? 'cliente'
-          : params.usuario
-            ? 'cliente'
-            : 'anonimo';
-
-    const recursoId =
-      typeof params.recursoId === 'string' && params.recursoId.trim().length > 0
-        ? params.recursoId
-        : 'recurso_sem_id';
-
-    await registrarAuditoria(
-      {
-        usuarioId: params.usuario?.uid ?? 'anonimo',
-        usuarioEmail: params.usuario?.email ?? null,
-        usuarioRole: role,
-        acao: params.acao,
-        recurso: params.recurso,
-        recursoId,
-        dadosAfetados: params.dadosAfetados,
-        ip: params.ip ?? null,
-        userAgent: params.userAgent ?? null,
-      },
-      obterAuditoriaRepository(),
-    );
-  } catch (err) {
-    console.error(`Erro ao gravar auditoria para ação [${params.acao}]:`, err);
-  }
-}
-
-/**
- * Consulta os horários de funcionamento e intervalos da clínica.
- * Endpoint público para consulta de disponibilidade de agenda.
- */
-export const obterHorariosFuncionamento = onRequest({ cors: true }, async (request, response) => {
-  if (request.method !== 'GET') {
-    response.status(405).json({ error: 'Método não permitido. Use GET.' });
-    return;
-  }
-
-  try {
-    const professionalId =
-      typeof request.query['professionalId'] === 'string'
-        ? request.query['professionalId']
-        : undefined;
-    const firestore = getFirestore();
-    const horarios = await obterHorarios(firestore, professionalId);
-    response.status(200).json(horarios);
-  } catch (error) {
-    console.error('Erro ao obter horários de funcionamento:', error);
-    response.status(500).json({ error: 'Erro interno ao consultar horários de funcionamento.' });
-  }
-});
-
-/**
- * Cadastra ou altera os dias, horários e intervalos de atendimento da clínica.
- * Operação privilegiada restrita a administradores autenticados com claim de admin.
- */
-export const atualizarHorariosFuncionamento = onRequest(
-  { cors: true },
-  async (request, response) => {
-    if (request.method !== 'POST' && request.method !== 'PUT') {
-      response.status(405).json({ error: 'Método não permitido. Use POST ou PUT.' });
-      return;
-    }
-
-    try {
-      const user = await extrairUsuarioAutenticado(request.headers.authorization);
-      exigirAdministrador(
-        user,
-        'Acesso negado. Apenas a administradora possui permissão para alterar os horários.',
-      );
-
-      const firestore = getFirestore();
-      const resultado = await salvarHorarios(firestore, request.body, user.uid);
-
-      await registrarAuditoriaOperacao({
-        usuario: user,
-        acao: 'horarios_funcionamento.atualizados',
-        recurso: 'configuracoes',
-        recursoId: 'horarios_funcionamento',
-        dadosAfetados: {
-          totalDiasConfigurados: Array.isArray(request.body) ? request.body.length : 0,
-        },
-        ...extrairDadosRequisicao(request),
-      });
-
-      response.status(200).json({
-        mensagem: 'Horários de funcionamento atualizados com sucesso.',
-        dados: resultado,
-      });
-    } catch (error: unknown) {
-      if (responderErroNegocio(response, error)) {
-        return;
-      }
-      if (error && typeof error === 'object' && 'name' in error && error.name === 'ZodError') {
-        response.status(400).json({ error: 'Dados inválidos.', detalhes: error });
-        return;
-      }
-      console.error('Erro ao atualizar horários de funcionamento:', error);
-      response.status(500).json({ error: 'Erro interno ao salvar horários de funcionamento.' });
-    }
-  },
-);
 
 /**
  * Endpoint para solicitar um novo agendamento com validação de regras de negócio e cálculo de sinal
