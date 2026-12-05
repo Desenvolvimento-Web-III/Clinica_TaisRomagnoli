@@ -686,8 +686,8 @@ export function ClientProfilePage() {
                     </button>
                   </div>
 
-                  {/* E-mail */}
-                  <div className="flex items-center justify-between py-3.5">
+                  {/* E-mail: mantido no código, oculto enquanto o canal não está disponível. */}
+                  <div hidden className="hidden">
                     <div className="pr-4">
                       <p className="text-sm font-semibold text-[var(--color-text-primary)]">
                         E-mail

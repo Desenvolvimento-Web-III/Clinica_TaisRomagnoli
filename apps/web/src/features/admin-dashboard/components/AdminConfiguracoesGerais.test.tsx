@@ -61,6 +61,9 @@ describe('AdminConfiguracoesGerais', () => {
     expect(screen.getByLabelText(/Antecedência do Disparo/i)).toHaveValue(
       clinicSettingsFixture.lembretes?.antecedenciaHoras,
     );
+    expect(screen.getByText('E-mail do Cliente').closest('label')).toHaveAttribute('hidden');
+    expect(screen.getByLabelText(/WhatsApp \(Mensagem assistida\)/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Notificação Interna no App/i)).toBeInTheDocument();
 
     // Prazos
     expect(screen.getByLabelText(/Antecedência Mínima para Agendar/i)).toHaveValue(
