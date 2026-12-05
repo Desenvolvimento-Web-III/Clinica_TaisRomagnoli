@@ -504,6 +504,43 @@ export function AdminDashboardPage() {
     }
   };
 
+  const handleConcluirAgendamento = async (agendamento: SharedAgendamento) => {
+    setAgendaFeedback(null);
+    setConfirmingAgendaId(agendamento.id);
+
+    try {
+      const resposta = await atualizarStatusAgendamentoBackend({
+        agendamentoId: agendamento.id,
+        novoStatus: 'concluido',
+      });
+
+      if (!resposta.sucesso) {
+        setAgendaFeedback({
+          tipo: 'erro',
+          texto: resposta.erro || 'Não foi possível registrar o atendimento como realizado.',
+          clienteId: agendamento.clienteId,
+        });
+        return;
+      }
+
+      setAgendamentosRelatorio((prev) =>
+        prev.map((item) => (item.id === agendamento.id ? { ...item, status: 'concluido' } : item)),
+      );
+      setAgendaItems((prev) =>
+        prev.map((item) => (item.id === agendamento.id ? { ...item, status: 'concluido' } : item)),
+      );
+      setAgendaFeedback({
+        tipo: 'sucesso',
+        texto: `Atendimento de ${agendamento.clienteNome} registrado como realizado.`,
+      });
+
+      const indicadoresAtualizados = await consultarPainelIndicadoresAdmin();
+      if (indicadoresAtualizados) setPainelIndicadores(indicadoresAtualizados);
+    } finally {
+      setConfirmingAgendaId(null);
+    }
+  };
+
   const handleCriarAgendamentoPresencial = async (e: FormEvent) => {
     e.preventDefault();
     setPresencialErro(null);
@@ -785,6 +822,9 @@ export function AdminDashboardPage() {
                   isLoading={isLoadingRelatorio}
                   error={erroAgendamentosRelatorio}
                   onEditAppointment={handleAbrirEdicaoAgendamento}
+                  onCompleteAppointment={(appointment) =>
+                    void handleConcluirAgendamento(appointment)
+                  }
                   onRefresh={() => {
                     setIsLoadingRelatorio(true);
                     setErroAgendamentosRelatorio(null);

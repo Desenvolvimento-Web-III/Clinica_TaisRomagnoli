@@ -34,6 +34,18 @@ function agendamentoHoje(): Agendamento {
   };
 }
 
+function agendamentoEncerrado(): Agendamento {
+  const fim = new Date(Date.now() - 60 * 60 * 1000);
+  const inicio = new Date(fim.getTime() - 60 * 60 * 1000);
+  const appointment = agendamentoHoje();
+  return {
+    ...appointment,
+    id: 'booking-past',
+    dataHoraInicio: inicio.toISOString(),
+    dataHoraFim: fim.toISOString(),
+  };
+}
+
 describe('AdminAgendaCalendario', () => {
   it('exibe a visão semanal com os atendimentos do dia selecionado', () => {
     render(
@@ -86,5 +98,44 @@ describe('AdminAgendaCalendario', () => {
     fireEvent.click(screen.getByTestId('editar-agendamento-booking-today'));
 
     expect(onEditAppointment).toHaveBeenCalledWith(appointment);
+  });
+
+  it('permite marcar como realizado um atendimento confirmado cujo horário já terminou', () => {
+    const appointment = agendamentoEncerrado();
+    const onCompleteAppointment = vi.fn();
+    render(
+      <AdminAgendaCalendario
+        agendamentos={[appointment]}
+        isLoading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onCompleteAppointment={onCompleteAppointment}
+      />,
+    );
+
+    const appointmentDate = new Date(appointment.dataHoraInicio);
+    const appointmentDateKey = `${appointmentDate.getFullYear()}-${String(appointmentDate.getMonth() + 1).padStart(2, '0')}-${String(appointmentDate.getDate()).padStart(2, '0')}`;
+    fireEvent.click(screen.getByTestId(`calendar-day-${appointmentDateKey}`));
+
+    fireEvent.click(screen.getByTestId('concluir-agendamento-booking-past'));
+
+    expect(onCompleteAppointment).toHaveBeenCalledWith(appointment);
+  });
+
+  it('não oferece conclusão para atendimentos futuros', () => {
+    const appointment = agendamentoHoje();
+    const onCompleteAppointment = vi.fn();
+    render(
+      <AdminAgendaCalendario
+        agendamentos={[appointment]}
+        isLoading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onCompleteAppointment={onCompleteAppointment}
+      />,
+    );
+
+    expect(screen.queryByTestId('concluir-agendamento-booking-today')).not.toBeInTheDocument();
+    expect(onCompleteAppointment).not.toHaveBeenCalled();
   });
 });
