@@ -104,11 +104,12 @@ export function AdminFilaLembretesWhatsApp({
 
     if (link && typeof window !== 'undefined') {
       window.open(link, '_blank', 'noopener,noreferrer');
-    }
-
-    if (link && (await salvarItem(item, 'enviado', mensagem))) {
       setAbertoId(item.id);
-      setTimeout(() => setAbertoId(null), 3000);
+      window.setTimeout(() => setAbertoId(null), 5000);
+      setErro(null);
+    }
+    if (!link) {
+      setErro('Este cliente não tem um telefone válido para abrir no WhatsApp.');
     }
   };
 
@@ -387,7 +388,7 @@ export function AdminFilaLembretesWhatsApp({
         </div>
       </div>
 
-      {/* FEEDBACK TOAST DE ABERTURA */}
+      {/* FEEDBACK DE ABERTURA; o envio é confirmado manualmente pela administradora */}
       {abertoId && (
         <div
           role="status"
@@ -404,8 +405,8 @@ export function AdminFilaLembretesWhatsApp({
             <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
           </svg>
           <span>
-            WhatsApp aberto com a mensagem pré-preenchida! O status do lembrete foi atualizado para{' '}
-            <strong>Enviado</strong>.
+            WhatsApp aberto com a mensagem pronta. Depois de enviá-la, volte aqui e marque o
+            lembrete como enviado.
           </span>
         </div>
       )}
