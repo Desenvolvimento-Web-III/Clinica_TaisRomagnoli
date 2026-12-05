@@ -255,6 +255,18 @@ describe('Coolify API de disponibilidade', () => {
     expect(response.headers.get('access-control-allow-headers')).toContain('Authorization');
   });
 
+  it('preserva o método permitido pela rota de disponibilidade', async () => {
+    const baseUrl = await startServer();
+
+    const response = await fetch(`${baseUrl}/obterHorariosDisponiveis`, { method: 'POST' });
+
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('GET, OPTIONS');
+    await expect(response.json()).resolves.toEqual({
+      error: 'Método não permitido. Use GET.',
+    });
+  });
+
   it('consulta indicadores pela rota Coolify para uma administradora e encaminha os filtros', async () => {
     const painel = { dataReferencia: '2026-11-16' };
     const getAdminPanelIndicators = vi.fn().mockResolvedValue(painel);

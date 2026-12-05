@@ -41,15 +41,13 @@ import {
   type DocumentoLiberacaoMedica,
   type RegistrarDocumentoLiberacaoMedicaInput,
 } from '@clinica/shared';
-import {
-  obterHorarios,
-  consultarGradeHorariosDisponiveis,
-  HorariosBusinessError,
-} from './modules/horarios/horarios-service.js';
+import { obterHorarios, HorariosBusinessError } from './modules/horarios/horarios-service.js';
 import {
   calcularOitoIndicadoresPainel,
   type ParametrosCalculoIndicadores,
 } from './modules/indicadores/indicadores-service.js';
+import { rotearDisponibilidade } from './routes/availability.routes.js';
+import { sendJson } from './views/http.view.js';
 
 interface ServiceAccountJson {
   project_id?: unknown;
@@ -110,13 +108,6 @@ const allowedOrigins = new Set(
     .map((origin) => origin.trim())
     .filter(Boolean),
 );
-
-function sendJson(response: ServerResponse, statusCode: number, body: unknown) {
-  response.statusCode = statusCode;
-  response.setHeader('Content-Type', 'application/json; charset=utf-8');
-  response.setHeader('Cache-Control', 'no-store');
-  response.end(JSON.stringify(body));
-}
 
 function applyCors(request: IncomingMessage, response: ServerResponse): boolean {
   const origin = request.headers.origin;
@@ -720,55 +711,11 @@ export function createCoolifyApi(
       return;
     }
 
-    if (url.pathname !== '/obterHorariosDisponiveis') {
-      sendJson(response, 404, { error: 'Rota não encontrada.' });
+    if (await rotearDisponibilidade(request, response, firestore, url)) {
       return;
     }
 
-    if (request.method !== 'GET') {
-      response.setHeader('Allow', 'GET, OPTIONS');
-      sendJson(response, 405, { error: 'Método não permitido. Use GET.' });
-      return;
-    }
-
-    try {
-      const params = {
-        fusoHorarioOffset: '-03:00',
-        ...Object.fromEntries(url.searchParams.entries()),
-      };
-      const agendamentosRepo = new FirestoreAgendamentosRepository(firestore);
-      const bloqueiosRepo = new FirestoreBloqueiosRepository(firestore);
-      const horariosFixosRepo = new FirestoreHorariosFixosRepository(firestore);
-      const servicosRepo = new FirestoreServicosRepository(firestore);
-      const profissionaisRepo = new FirestoreProfissionaisRepository(firestore);
-
-      const resultado = await consultarGradeHorariosDisponiveis(
-        params,
-        firestore,
-        agendamentosRepo,
-        bloqueiosRepo,
-        horariosFixosRepo,
-        servicosRepo,
-        undefined,
-        profissionaisRepo,
-        new Date(),
-      );
-
-      sendJson(response, 200, { sucesso: true, dados: resultado });
-    } catch (error) {
-      if (error instanceof HorariosBusinessError) {
-        sendJson(response, error.statusCode, { error: error.message });
-        return;
-      }
-
-      if (error instanceof Error && error.name === 'ZodError') {
-        sendJson(response, 400, { error: 'Parâmetros de consulta de horários inválidos.' });
-        return;
-      }
-
-      console.error('Erro ao consultar disponibilidade no serviço Coolify:', error);
-      sendJson(response, 500, { error: 'Erro interno ao consultar disponibilidade.' });
-    }
+    sendJson(response, 404, { error: 'Rota não encontrada.' });
   });
 }
 
