@@ -185,6 +185,27 @@ describe('Mercado Pago Pix helpers', () => {
     ).toBe(false);
   });
 
+  it('rejeita assinatura de webhook quando o timestamp excede a janela anti-replay', () => {
+    const nowMs = 1_764_888_000_000;
+    const oldTimestamp = String(Math.floor(nowMs / 1000) - 600);
+    const requestId = 'request-replay';
+    const dataId = '12345';
+    const secret = 'webhook-secret';
+    const manifest = `id:${dataId};request-id:${requestId};ts:${oldTimestamp};`;
+    const signature = createHmac('sha256', secret).update(manifest).digest('hex');
+
+    expect(
+      verifyMercadoPagoWebhookSignature({
+        signature: `ts=${oldTimestamp},v1=${signature}`,
+        requestId,
+        dataId,
+        secret,
+        maxAgeSeconds: 300,
+        nowMs,
+      }),
+    ).toBe(false);
+  });
+
   it('mapeia estados de pagamento sem considerar pendência como aprovação', () => {
     expect(mapMercadoPagoStatus('approved')).toBe('pago');
     expect(mapMercadoPagoStatus('pending')).toBe('pendente');
