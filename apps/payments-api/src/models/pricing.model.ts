@@ -22,3 +22,11 @@ export function getServiceSignalInCents(
 
   return Math.round(totalInCents * 0.3);
 }
+
+export function getServicePriceInCents(service: Record<string, unknown>): number | null {
+  const cents = Number(service.precoEmCentavos ?? service.precoCentavos ?? service.priceInCents);
+  if (Number.isSafeInteger(cents) && cents > 0) return cents;
+  const reais = Number(service.preco ?? service.price);
+  if (Number.isFinite(reais) && reais > 0) return Math.round(reais * 100);
+  return null;
+}

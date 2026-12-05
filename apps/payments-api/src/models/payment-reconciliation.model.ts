@@ -1,4 +1,4 @@
-import { mapMercadoPagoStatus } from './mercado-pago.js';
+import { mapMercadoPagoStatus } from './mercado-pago.model.js';
 
 type JsonMap = Record<string, unknown>;
 
@@ -65,4 +65,9 @@ export function resolvePaymentStatusAfterCreation(
 
 export function canMarkPaymentCreationAsFailed(creationStatus: unknown): boolean {
   return creationStatus === 'criando';
+}
+
+export function asExpirationDate(value: unknown): Date | null {
+  const timestamp = getExpirationTimeMillis(value);
+  return timestamp === null ? null : new Date(timestamp);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getBookingAfterApprovedSignal } from './booking-settlement.js';
+import { getBookingAfterApprovedSignal } from './booking-settlement.model.js';
 
 describe('liquidação do sinal no agendamento', () => {
   it('confirma após pagamento aprovado quando não há liberação médica pendente', () => {

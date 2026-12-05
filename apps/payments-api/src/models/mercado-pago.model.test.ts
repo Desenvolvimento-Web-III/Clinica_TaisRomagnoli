@@ -8,7 +8,7 @@ import {
   mapMercadoPagoStatus,
   MercadoPagoRequestError,
   verifyMercadoPagoWebhookSignature,
-} from './mercado-pago.js';
+} from './mercado-pago.model.js';
 
 describe('Mercado Pago Pix helpers', () => {
   const validPixPayload =

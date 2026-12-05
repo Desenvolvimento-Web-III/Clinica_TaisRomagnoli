@@ -5,7 +5,7 @@ import {
   matchesMercadoPagoPayment,
   resolvePaymentStatusAfterCreation,
   shouldReleaseExpiredPixReservation,
-} from './payment-reconciliation.js';
+} from './payment-reconciliation.model.js';
 
 describe('conciliação idempotente de pagamentos', () => {
   const localPayment = {

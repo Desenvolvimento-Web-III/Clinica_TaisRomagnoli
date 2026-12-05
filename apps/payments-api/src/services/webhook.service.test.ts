@@ -1,11 +1,11 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import type { MercadoPagoPixResponse } from './mercado-pago.js';
+import type { MercadoPagoPixResponse } from '../models/mercado-pago.model.js';
+import { InMemoryWebhookEventStore } from '../models/webhook-event.model.js';
 import {
-  InMemoryWebhookEventStore,
   construirChaveIdempotenciaWebhook,
   processarWebhookMercadoPago,
-} from './webhook-handler.js';
+} from './webhook.service.js';
 
 const WEBHOOK_SECRET = 'segredo-webhook-teste';
 const FIXED_NOW_MS = 1_764_888_000_000; // 2025-12-04T22:40:00.000Z

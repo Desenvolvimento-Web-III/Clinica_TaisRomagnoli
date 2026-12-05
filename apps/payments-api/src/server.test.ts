@@ -7,7 +7,7 @@ import {
   getCreditSourceFieldUpdate,
   logUnhandledPaymentsApiError,
 } from './server.js';
-import { InMemoryWebhookEventStore } from './webhook-handler.js';
+import { InMemoryWebhookEventStore } from './models/webhook-event.model.js';
 
 describe('payment credit source field updates', () => {
   it('omits delete sentinels when creating a payment without applied credit', () => {

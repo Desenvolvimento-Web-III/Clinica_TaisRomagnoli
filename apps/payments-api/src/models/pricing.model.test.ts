@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getServiceSignalInCents } from './pricing.js';
+import { getServiceSignalInCents } from './pricing.model.js';
 
 describe('valor do sinal do serviço', () => {
   it('prioriza o sinal configurado em centavos', () => {
