@@ -28,6 +28,12 @@ Rules: a criação valida o formato do registro e o perfil do cliente, e somente
 alterar ou excluir registros. O frontend não usa as Cloud Functions correspondentes, que continuam
 no backend mas não estão implantadas no projeto Firebase atual.
 
+As solicitações de liberação médica passam pela API HTTP no Coolify, que valida o papel administrativo,
+atualiza a ficha e cria uma notificação interna para o cliente. O cliente envia o documento solicitado
+diretamente ao Firebase Storage; a API valida a titularidade, a solicitação pendente e registra os
+metadados na ficha. O documento fica acessível ao cliente proprietário e à administradora autorizada
+pelas Storage Security Rules.
+
 ## Autorização futura
 
 A proteção deverá existir em quatro níveis complementares: interface, rotas, backend confiável e Firebase

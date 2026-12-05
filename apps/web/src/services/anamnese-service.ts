@@ -7,7 +7,7 @@ import {
 import { doc, getDoc } from 'firebase/firestore';
 import { environment } from '@/config/env';
 import { auth, db } from '@/lib/firebase';
-import { getFunctionsBaseUrl, getAuthToken } from './agendamentos-service';
+import { getAuthToken } from './agendamentos-service';
 
 export async function salvarFichaAnamneseApi(
   dados: FichaAnamneseData,
@@ -132,9 +132,7 @@ export async function atualizarLiberacaoMedicaApi(
   }
 
   try {
-    const apiBaseUrl =
-      environment.availabilityApiBaseUrl ??
-      (environment.useFirebaseEmulators ? getFunctionsBaseUrl() : null);
+    const apiBaseUrl = environment.availabilityApiBaseUrl;
     if (!apiBaseUrl) {
       return {
         sucesso: false,

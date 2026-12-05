@@ -10,4 +10,5 @@ export type Service = {
   imageAlt: string;
   active: boolean;
   category?: string;
+  exigeLiberacaoMedica?: boolean;
 };

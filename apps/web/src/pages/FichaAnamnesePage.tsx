@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import type { DocumentoLiberacaoMedica } from '@clinica/shared';
 import { AppShell } from '@/components/ui/AppShell';
 import { useOptionalAuth } from '@/features/auth/auth-context';
 import { AnamneseRadioGroup } from '@/features/anamnese/components/AnamneseRadioGroup';
@@ -21,6 +22,10 @@ import {
 } from '@/features/anamnese/data/initial-anamnese';
 import { fichaAnamneseSchema } from '@/features/anamnese/schemas/anamnese-schema';
 import { obterFichaAnamneseApi, salvarFichaAnamneseApi } from '@/services/anamnese-service';
+import {
+  obterLinkDocumentoLiberacaoMedica,
+  uploadDocumentoLiberacaoMedica,
+} from '@/services/liberacao-medica-document-service';
 import type {
   FichaAnamneseData,
   CondicaoSaudeItem,
@@ -51,6 +56,11 @@ export function FichaAnamnesePage() {
   const [isSuccess, setIsSuccess] = useState(false);
   const [savedUpdatedAt, setSavedUpdatedAt] = useState<string | undefined>();
   const [pontosAtencao, setPontosAtencao] = useState<string[]>([]);
+  const [documentoLiberacao, setDocumentoLiberacao] = useState<
+    DocumentoLiberacaoMedica | undefined
+  >();
+  const [enviandoDocumento, setEnviandoDocumento] = useState(false);
+  const [erroDocumento, setErroDocumento] = useState<string | null>(null);
   const [liberacaoState, setLiberacaoState] = useState<LiberacaoState>({
     exigeLiberacaoMedica: false,
     contraindicacoes: [],
@@ -111,6 +121,7 @@ export function FichaAnamnesePage() {
           : calcularPontosAtencao(syncedData);
 
       setFormData(syncedData);
+      setDocumentoLiberacao(ficha.liberacaoMedicaArquivo);
       setPontosAtencao(pontos);
       setSavedUpdatedAt(ficha.updatedAt);
       setLiberacaoState(nextLiberacao);
@@ -121,6 +132,36 @@ export function FichaAnamnesePage() {
       ativo = false;
     };
   }, [currentUser?.uid]);
+
+  const handleUploadDocumento = async (file: File) => {
+    if (!currentUser?.uid) {
+      setErroDocumento('Entre na sua conta para anexar o documento.');
+      return;
+    }
+    setErroDocumento(null);
+    setEnviandoDocumento(true);
+    try {
+      const documento = await uploadDocumentoLiberacaoMedica(file, currentUser.uid);
+      setDocumentoLiberacao(documento);
+      window.dispatchEvent(new Event('anamnese:atualizada'));
+    } catch (error) {
+      setErroDocumento(
+        error instanceof Error ? error.message : 'Não foi possível enviar o documento.',
+      );
+    } finally {
+      setEnviandoDocumento(false);
+    }
+  };
+
+  const handleAbrirDocumento = async () => {
+    if (!documentoLiberacao?.caminhoStorage) return;
+    try {
+      const url = await obterLinkDocumentoLiberacaoMedica(documentoLiberacao.caminhoStorage);
+      window.location.assign(url);
+    } catch {
+      setErroDocumento('Não foi possível abrir o documento. Tente novamente.');
+    }
+  };
 
   // Atualiza campo de condição de saúde
   const handleCondicaoChange = (campo: keyof FichaAnamneseData, valor: CondicaoSaudeItem) => {
@@ -243,6 +284,7 @@ export function FichaAnamnesePage() {
 
       setSavedUpdatedAt(finalUpdatedAt);
       setLiberacaoState(nextLiberacao);
+      setDocumentoLiberacao(apiRes.dados.liberacaoMedicaArquivo);
       setPreviousContraindicationKeys(chavesAtuais);
 
       // Marca seções como concluídas
@@ -308,6 +350,11 @@ export function FichaAnamnesePage() {
             liberacaoMedicaAprovada={liberacaoState.liberacaoMedicaAprovada}
             liberacaoMedicaAprovadaEm={liberacaoState.liberacaoMedicaAprovadaEm}
             liberacaoMedicaObservacoes={liberacaoState.liberacaoMedicaObservacoes}
+            liberacaoMedicaArquivo={documentoLiberacao}
+            onUploadDocumento={(file) => void handleUploadDocumento(file)}
+            onAbrirDocumento={() => void handleAbrirDocumento()}
+            enviandoDocumento={enviandoDocumento}
+            erroDocumento={erroDocumento}
             onEdit={() => {
               setIsSuccess(false);
               navegarParaSecao('queixa');

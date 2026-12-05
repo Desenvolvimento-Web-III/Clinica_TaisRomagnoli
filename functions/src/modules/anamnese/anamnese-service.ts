@@ -200,6 +200,9 @@ export async function salvarFichaAnamneseService({
     exigeLiberacaoMedica,
     contraindicacoes,
     liberacaoMedicaAprovada,
+    ...(existente?.liberacaoMedicaArquivo
+      ? { liberacaoMedicaArquivo: existente.liberacaoMedicaArquivo }
+      : {}),
     ...(liberacaoMedicaAprovadaEm ? { liberacaoMedicaAprovadaEm } : {}),
     ...(liberacaoMedicaAprovadaPor ? { liberacaoMedicaAprovadaPor } : {}),
     ...(liberacaoMedicaObservacoes !== undefined ? { liberacaoMedicaObservacoes } : {}),

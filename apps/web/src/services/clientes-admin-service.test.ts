@@ -131,6 +131,27 @@ describe('clientes-admin-service', () => {
     expect(view.notes).toBe('Tensão em ombros • Preferência por pressão suave');
   });
 
+  it('inclui no perfil administrativo os metadados do documento de liberação médica', () => {
+    const view = mapFichaAnamneseToAdminView({
+      ...INITIAL_ANAMNESE_DATA,
+      clienteId: 'cliente-1',
+      submittedAt: '2026-10-12T10:00:00.000Z',
+      updatedAt: '2026-10-12T10:00:00.000Z',
+      liberacaoMedicaArquivo: {
+        nomeArquivo: 'atestado.pdf',
+        contentType: 'application/pdf',
+        tamanhoBytes: 2048,
+        caminhoStorage: 'liberacoes-medicas/cliente-1/documento',
+        enviadoEm: '2026-10-12T10:00:00.000Z',
+      },
+    });
+
+    expect(view.liberacaoMedicaArquivo?.nomeArquivo).toBe('atestado.pdf');
+    expect(view.liberacaoMedicaArquivo?.caminhoStorage).toBe(
+      'liberacoes-medicas/cliente-1/documento',
+    );
+  });
+
   it('buscarPerfilClienteAdmin agrega ficha de anamnese e agendamentos obtidos da API', async () => {
     vi.spyOn(anamneseService, 'obterFichaAnamneseApi').mockResolvedValue({
       sucesso: true,
