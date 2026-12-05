@@ -87,6 +87,10 @@ Não use a credencial de uma conta pessoal nem exponha a chave em variáveis `VI
 Para execução local com Firestore Emulator, defina `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080` e
 `GCLOUD_PROJECT=demo-clinica-local`; nesse modo a API não exige uma chave de service account.
 
+Documentos de liberação médica são gravados no disco da API. Crie um volume persistente no
+Coolify (destino `/data/uploads`), defina `UPLOADS_DIR=/data/uploads` e inclua o volume no backup.
+A pasta não deve ser servida publicamente.
+
 ## Verificações
 
 ```bash
