@@ -85,6 +85,9 @@ describe('AdminClientProfilePage', () => {
     const payments = screen.getByRole('heading', { name: 'Pagamentos' }).closest('section');
     expect(payments).not.toBeNull();
     expect(within(payments!).getByText('R$ 36,00')).toBeInTheDocument();
+    expect(
+      within(payments!).getByRole('region', { name: 'Lista de pagamentos do cliente' }),
+    ).toHaveClass('max-h-[60vh]', 'overflow-y-auto');
 
     const anamnesis = screen.getByRole('heading', { name: 'Anamnese' }).closest('section');
     expect(anamnesis).not.toBeNull();
