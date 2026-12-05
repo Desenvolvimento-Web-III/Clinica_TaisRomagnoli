@@ -1,41 +1,24 @@
-import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/ui/AppShell';
-import { getActiveServices } from '@/features/services/catalog';
 import { ServiceCard } from '@/features/services/components/ServiceCard';
 import { ServiceDetailsModal } from '@/features/services/components/ServiceDetailsModal';
-import { subscribeToServicesFromFirestore } from '@/features/services/service-firestore-repository';
 import type { Service } from '@/features/services/types';
+import { useServiceCatalogController } from '@/hooks/useServiceCatalogController';
 
 type ServiceCatalogPageProps = {
   services?: readonly Service[];
 };
 
 export function ServiceCatalogPage({ services }: ServiceCatalogPageProps) {
-  const [firestoreServices, setFirestoreServices] = useState<readonly Service[] | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedServiceForDetails, setSelectedServiceForDetails] = useState<Service | null>(null);
-
-  useEffect(() => {
-    if (services) return;
-
-    const unsubscribe = subscribeToServicesFromFirestore((updatedServices) => {
-      setFirestoreServices(updatedServices);
-    });
-
-    return () => unsubscribe();
-  }, [services]);
-
-  const currentServices = services ?? firestoreServices ?? [];
-  const activeServices = getActiveServices(currentServices);
-
-  const filteredServices = activeServices.filter((service) => {
-    if (!searchQuery.trim()) return true;
-    const query = searchQuery.toLowerCase().trim();
-    return (
-      service.name.toLowerCase().includes(query) ||
-      service.description.toLowerCase().includes(query)
-    );
-  });
+  const {
+    searchQuery,
+    setSearchQuery,
+    clearSearch,
+    activeServices,
+    filteredServices,
+    selectedServiceForDetails,
+    openServiceDetails,
+    closeServiceDetails,
+  } = useServiceCatalogController(services);
 
   return (
     <AppShell
@@ -80,7 +63,7 @@ export function ServiceCatalogPage({ services }: ServiceCatalogPageProps) {
                 <button
                   type="button"
                   data-testid="clear-search-btn"
-                  onClick={() => setSearchQuery('')}
+                  onClick={clearSearch}
                   aria-label="Limpar pesquisa"
                   className="absolute right-3 flex h-5 w-5 items-center justify-center rounded-full text-white/80 transition-colors hover:text-white focus:text-[var(--color-text-primary)]"
                 >
@@ -141,7 +124,7 @@ export function ServiceCatalogPage({ services }: ServiceCatalogPageProps) {
             </p>
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
+              onClick={clearSearch}
               className="mt-4 inline-flex items-center rounded-full bg-[var(--color-brand-soft)] px-4 py-2 text-xs font-semibold text-[var(--color-brand-deep)] transition hover:bg-[var(--color-brand-deep)] hover:text-white"
             >
               Limpar busca
@@ -150,11 +133,7 @@ export function ServiceCatalogPage({ services }: ServiceCatalogPageProps) {
         ) : (
           <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
             {filteredServices.map((service) => (
-              <ServiceCard
-                key={service.id}
-                service={service}
-                onDetailsClick={(svc) => setSelectedServiceForDetails(svc)}
-              />
+              <ServiceCard key={service.id} service={service} onDetailsClick={openServiceDetails} />
             ))}
           </div>
         )}
@@ -164,7 +143,7 @@ export function ServiceCatalogPage({ services }: ServiceCatalogPageProps) {
       <ServiceDetailsModal
         service={selectedServiceForDetails}
         isOpen={Boolean(selectedServiceForDetails)}
-        onClose={() => setSelectedServiceForDetails(null)}
+        onClose={closeServiceDetails}
       />
     </AppShell>
   );

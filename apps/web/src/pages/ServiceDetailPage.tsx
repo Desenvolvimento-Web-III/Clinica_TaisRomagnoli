@@ -1,13 +1,7 @@
-import { useEffect, useState, useMemo } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/ui/AppShell';
-import {
-  formatServiceDuration,
-  formatServicePrice,
-  calculateServiceSinal,
-} from '@/features/services/formatters';
-import { subscribeToServicesFromFirestore } from '@/features/services/service-firestore-repository';
-import type { Service } from '@/features/services/types';
+import { formatServiceDuration, formatServicePrice } from '@/features/services/formatters';
+import { useServiceDetailController } from '@/hooks/useServiceDetailController';
 
 function ClockIcon() {
   return (
@@ -30,24 +24,9 @@ function ClockIcon() {
 }
 
 export function ServiceDetailPage() {
-  const { serviceId } = useParams<{ serviceId: string }>();
-  const navigate = useNavigate();
-  const [firestoreServices, setFirestoreServices] = useState<readonly Service[] | null>(null);
+  const { service, sinalSummary, goBackToCatalog } = useServiceDetailController();
 
-  useEffect(() => {
-    const unsubscribe = subscribeToServicesFromFirestore((updatedServices) => {
-      setFirestoreServices(updatedServices);
-    });
-
-    return () => unsubscribe();
-  }, []);
-
-  const allServices = useMemo(() => firestoreServices ?? [], [firestoreServices]);
-  const service = useMemo(() => {
-    return allServices.find((s) => s.id === serviceId);
-  }, [allServices, serviceId]);
-
-  if (!service) {
+  if (!service || !sinalSummary) {
     return (
       <AppShell
         activeTab="inicio"
@@ -72,7 +51,7 @@ export function ServiceDetailPage() {
     );
   }
 
-  const { sinalInCents, saldoInCents, percentual } = calculateServiceSinal(service);
+  const { sinalInCents, saldoInCents, percentual } = sinalSummary;
 
   return (
     <AppShell
@@ -83,7 +62,7 @@ export function ServiceDetailPage() {
       headerAside={
         <button
           type="button"
-          onClick={() => navigate('/servicos')}
+          onClick={goBackToCatalog}
           className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/20 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white hover:text-[var(--color-brand-deep)]"
         >
           <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
