@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   avaliarBloqueioContraindicacao,
@@ -42,6 +42,7 @@ import { buscarHorariosFuncionamento } from '@/services/horarios-service';
 import { consultarPainelIndicadoresAdmin } from '@/services/indicadores-admin-service';
 import type { PainelIndicadores } from '@clinica/shared';
 import type { AdminClientListItem } from '@/features/admin-dashboard/types';
+import { aplicarAtendimentosConcluidosDoMes } from '@/features/admin-dashboard/utils/client-monthly-recurrence';
 
 interface AgendamentoAgendaItem {
   id: string;
@@ -194,6 +195,13 @@ export function AdminDashboardPage() {
 
   // Estados dos 8 Indicadores do Painel Administrativo
   const [painelIndicadores, setPainelIndicadores] = useState<PainelIndicadores | null>(null);
+  const [mesReferenciaClientes] = useState(() => new Date().toISOString().slice(0, 7));
+
+  const clientesComAtendimentosDoMes = useMemo(
+    () =>
+      aplicarAtendimentosConcluidosDoMes(clientes, agendamentosRelatorio, mesReferenciaClientes),
+    [agendamentosRelatorio, clientes, mesReferenciaClientes],
+  );
 
   const [lembretesPendentesCount, setLembretesPendentesCount] = useState(0);
 
@@ -201,8 +209,12 @@ export function AdminDashboardPage() {
     setIsLoadingClientes(true);
     setErroClientes(null);
     try {
-      const lista = await buscarClientesAdmin();
+      const [lista, agendamentos] = await Promise.all([
+        buscarClientesAdmin(),
+        buscarAgendamentosAdmin(),
+      ]);
       setClientes(lista);
+      setAgendamentosRelatorio(agendamentos);
     } catch (error) {
       setClientes([]);
       setErroClientes(
@@ -1053,7 +1065,7 @@ export function AdminDashboardPage() {
         {activeSection === 'clientes' && (
           <section id="admin-panel-clientes" aria-labelledby="admin-tab-clientes">
             <AdminClientsList
-              clients={clientes}
+              clients={clientesComAtendimentosDoMes}
               isLoading={isLoadingClientes}
               error={erroClientes}
               onRefresh={carregarClientes}

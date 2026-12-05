@@ -333,14 +333,32 @@ describe('AdminDashboardPage', () => {
   });
 
   it('permite alternar para a aba Clientes e buscar cliente', async () => {
+    const appointments = agendamentosDoDiaDeTeste();
+    const completed = appointments[0]!;
+    const nextDay = new Date(completed.dataHoraInicio);
+    nextDay.setDate(nextDay.getDate() + 1);
+    vi.mocked(agendamentosService.buscarAgendamentosAdmin).mockResolvedValue([
+      ...appointments,
+      {
+        ...completed,
+        id: 'ag-5',
+        dataHoraInicio: nextDay.toISOString(),
+        dataHoraFim: new Date(nextDay.getTime() + completed.duracaoMinutos * 60_000).toISOString(),
+      },
+    ]);
+
     renderDashboard();
 
     fireEvent.click(screen.getByRole('tab', { name: /clientes/i }));
 
     expect(screen.getByRole('heading', { name: /gestão de clientes/i })).toBeInTheDocument();
-    expect(await screen.findAllByText(/cliente recorrente/i)).not.toHaveLength(0);
+    const recurrentFilter = await screen.findByRole('button', { name: /recorrentes \(1\)/i });
+    fireEvent.click(recurrentFilter);
+    expect(screen.getByText('Mariana Silva')).toBeInTheDocument();
+    expect(screen.queryByText('Juliana Lima')).not.toBeInTheDocument();
     expect(screen.getAllByText(/ver ficha completa/i).length).toBeGreaterThan(0);
 
+    fireEvent.click(screen.getByRole('button', { name: /todos \(\d+\)/i }));
     const inputBusca = screen.getByPlaceholderText(/buscar por nome ou telefone/i);
     fireEvent.change(inputBusca, { target: { value: 'Juliana' } });
 
