@@ -12,7 +12,7 @@ export type AppointmentStatus =
 
 export type PaymentStatus = 'pago' | 'pendente' | 'credito' | 'perdido';
 
-import type { DocumentoLiberacaoMedica } from '@clinica/shared';
+import type { DocumentoLiberacaoMedica, FichaAnamneseData } from '@clinica/shared';
 
 export type ClientAppointment = Readonly<{
   id: string;
@@ -44,6 +44,7 @@ export type ClientAnamnesis = Readonly<{
   liberacaoMedicaAprovadaEm?: string;
   liberacaoMedicaAprovadaPor?: string;
   liberacaoMedicaArquivo?: DocumentoLiberacaoMedica;
+  ficha?: Partial<FichaAnamneseData>;
 }>;
 
 export type AdministrativeClientProfile = Readonly<{

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import type { DocumentoLiberacaoMedica } from '@clinica/shared';
-import { avaliarBloqueioContraindicacao, REGIOES_CORPO_OPCOES } from '../data/initial-anamnese';
+import { avaliarBloqueioContraindicacao } from '../data/initial-anamnese';
+import { AnamneseDocument } from './AnamneseDocument';
 import type { FichaAnamneseData } from '../types/anamnese';
 
 interface AnamneseSummaryCardProps {
@@ -47,16 +48,6 @@ export function AnamneseSummaryCard({
     contraindicacoes: contraindicacoes ? [...contraindicacoes] : undefined,
     liberacaoMedicaAprovada,
   });
-
-  const regioesNomes = data.regioesFoco
-    .map((r) => REGIOES_CORPO_OPCOES.find((o) => o.id === r)?.label ?? r)
-    .join(', ');
-
-  const pressaoLabels: Record<string, string> = {
-    suave: 'Suave (relaxamento delicado)',
-    moderada: 'Moderada (equilíbrio e conforto)',
-    firme: 'Firme / Forte (descontraturante e nós)',
-  };
 
   return (
     <div className="space-y-6">
@@ -247,19 +238,12 @@ export function AnamneseSummaryCard({
         <div className="flex flex-col gap-2 border-b border-[var(--color-border-default)] pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="text-lg font-bold text-[var(--color-text-primary)]">
-              Resumo da Ficha de Avaliação
+              Sua Ficha Preenchida
             </h3>
             <p className="text-xs text-[var(--color-text-secondary)]">
-              Consulte abaixo os pontos principais que guiarão a sua massoterapia.
+              Confira todas as respostas registradas.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onEdit}
-            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--color-brand-primary)] bg-white px-4 py-2 text-xs font-semibold text-[var(--color-brand-deep)] transition-colors hover:bg-[var(--color-brand-soft)]"
-          >
-            Editar Respostas
-          </button>
         </div>
 
         {/* Pontos de Atenção / Alertas Clínicos */}
@@ -299,57 +283,20 @@ export function AnamneseSummaryCard({
             )}
           </div>
 
-          {/* Dados de preferência e queixa */}
-          <dl className="grid gap-4 rounded-xl bg-[var(--color-canvas-neutral)] p-4 text-xs/5 sm:grid-cols-2">
-            <div>
-              <dt className="font-semibold text-[var(--color-text-secondary)]">
-                Objetivo da Massagem
-              </dt>
-              <dd className="mt-0.5 font-medium text-[var(--color-text-primary)]">
-                {data.objetivoPrincipal}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold text-[var(--color-text-secondary)]">Regiões Foco</dt>
-              <dd className="mt-0.5 font-medium text-[var(--color-text-primary)]">
-                {regioesNomes || 'Não especificado'}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold text-[var(--color-text-secondary)]">
-                Intensidade de Dor (0-10)
-              </dt>
-              <dd className="mt-0.5 font-bold text-[var(--color-brand-deep)]">
-                Nível {data.intensidadeDor}/10
-              </dd>
-            </div>
-            <div>
-              <dt className="font-semibold text-[var(--color-text-secondary)]">
-                Preferência de Pressão
-              </dt>
-              <dd className="mt-0.5 font-medium text-[var(--color-text-primary)]">
-                {pressaoLabels[data.preferenciaPressao]}
-              </dd>
-            </div>
-            {data.descricaoQueixa && (
-              <div className="sm:col-span-2">
-                <dt className="font-semibold text-[var(--color-text-secondary)]">
-                  Descrição da Queixa
-                </dt>
-                <dd className="mt-0.5 text-[var(--color-text-primary)]">{data.descricaoQueixa}</dd>
-              </div>
-            )}
-            {data.observacoesAdicionais && (
-              <div className="sm:col-span-2">
-                <dt className="font-semibold text-[var(--color-text-secondary)]">
-                  Observações Adicionais
-                </dt>
-                <dd className="mt-0.5 text-[var(--color-text-primary)]">
-                  {data.observacoesAdicionais}
-                </dd>
-              </div>
-            )}
-          </dl>
+          <AnamneseDocument data={data} />
+
+          <div className="flex flex-col gap-3 border-t border-[var(--color-border-default)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm font-semibold text-[var(--color-text-primary)]">
+              Deseja editar a ficha?
+            </p>
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[var(--color-brand-primary)] bg-white px-4 py-2 text-xs font-semibold text-[var(--color-brand-deep)] transition-colors hover:bg-[var(--color-brand-soft)]"
+            >
+              Sim, editar ficha
+            </button>
+          </div>
         </div>
       </div>
 
