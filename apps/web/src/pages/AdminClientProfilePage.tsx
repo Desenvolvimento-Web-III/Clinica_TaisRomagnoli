@@ -14,6 +14,7 @@ import type {
   PaymentStatus,
 } from '@/features/admin-client-profile/types';
 import { atualizarLiberacaoMedicaApi } from '@/services/anamnese-service';
+import { obterLinkDocumentoLiberacaoMedica } from '@/services/liberacao-medica-document-service';
 import { atualizarStatusAgendamentoBackend } from '@/services/agendamentos-service';
 import {
   buscarPerfilClienteAdmin,
@@ -132,6 +133,7 @@ export function AdminClientProfilePage({
     value: string;
   } | null>(null);
   const [savingLiberacao, setSavingLiberacao] = useState(false);
+  const [openingMedicalDocument, setOpeningMedicalDocument] = useState(false);
   const [liberacaoFeedback, setLiberacaoFeedback] = useState<{
     tipo: 'sucesso' | 'erro';
     texto: string;
@@ -282,6 +284,25 @@ export function AdminClientProfilePage({
     }
   };
 
+  const handleAbrirDocumentoLiberacao = async () => {
+    const documento = activeProfile.anamnesis?.liberacaoMedicaArquivo;
+    if (!documento) return;
+    setLiberacaoFeedback(null);
+    setOpeningMedicalDocument(true);
+    try {
+      const url = await obterLinkDocumentoLiberacaoMedica(documento.caminhoStorage);
+      window.location.assign(url);
+    } catch {
+      setLiberacaoFeedback({
+        tipo: 'erro',
+        texto:
+          'Não foi possível abrir o documento. Verifique o acesso ao arquivo e tente novamente.',
+      });
+    } finally {
+      setOpeningMedicalDocument(false);
+    }
+  };
+
   const handleConfirmarAgendamento = async (appointmentId: string) => {
     setAppointmentFeedback(null);
 
@@ -360,7 +381,14 @@ export function AdminClientProfilePage({
         </div>
       ) : null}
 
-      {profileLoadError ? <p role="alert" className="mb-6 rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-bg)] p-4 text-sm text-[var(--color-error-text)]">{profileLoadError}</p> : null}
+      {profileLoadError ? (
+        <p
+          role="alert"
+          className="mb-6 rounded-xl border border-[var(--color-error-border)] bg-[var(--color-error-bg)] p-4 text-sm text-[var(--color-error-text)]"
+        >
+          {profileLoadError}
+        </p>
+      ) : null}
 
       <section aria-label="Resumo do cliente" className="grid gap-4 sm:grid-cols-3">
         <article className="rounded-[var(--radius-lg)] border border-[var(--color-border-default)] bg-white p-5 shadow-[var(--shadow-card)]">
@@ -405,11 +433,15 @@ export function AdminClientProfilePage({
                 <dt className="font-medium text-[var(--color-text-secondary)]">
                   Data de nascimento
                 </dt>
-                <dd className="mt-1">{activeProfile.birthDate ? formatDate(activeProfile.birthDate) : '—'}</dd>
+                <dd className="mt-1">
+                  {activeProfile.birthDate ? formatDate(activeProfile.birthDate) : '—'}
+                </dd>
               </div>
               <div>
                 <dt className="font-medium text-[var(--color-text-secondary)]">Cliente desde</dt>
-                <dd className="mt-1">{activeProfile.registeredAt ? formatDate(activeProfile.registeredAt) : '—'}</dd>
+                <dd className="mt-1">
+                  {activeProfile.registeredAt ? formatDate(activeProfile.registeredAt) : '—'}
+                </dd>
               </div>
             </dl>
           </Section>
@@ -523,6 +555,29 @@ export function AdminClientProfilePage({
                         ? ` · Responsável: ${activeProfile.anamnesis.liberacaoMedicaAprovadaPor}`
                         : ''}
                     </p>
+                  ) : null}
+
+                  {activeProfile.anamnesis.liberacaoMedicaArquivo ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border-default)] bg-white p-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[var(--color-text-primary)]">
+                          Documento de liberação médica
+                        </p>
+                        <p className="break-all text-xs text-[var(--color-text-secondary)]">
+                          {activeProfile.anamnesis.liberacaoMedicaArquivo.nomeArquivo}
+                          {' · enviado em '}
+                          {formatDateTime(activeProfile.anamnesis.liberacaoMedicaArquivo.enviadoEm)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={openingMedicalDocument}
+                        onClick={() => void handleAbrirDocumentoLiberacao()}
+                        className="inline-flex min-h-10 items-center justify-center rounded-xl border border-[var(--color-border-default)] px-3 py-2 text-xs font-semibold text-[var(--color-brand-primary)] disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {openingMedicalDocument ? 'Abrindo…' : 'Abrir documento'}
+                      </button>
+                    </div>
                   ) : null}
 
                   <div>

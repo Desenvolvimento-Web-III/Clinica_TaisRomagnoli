@@ -155,6 +155,7 @@ function mapFirestoreDocToServico(id: string, data: Record<string, unknown>): Se
     profissionalPadraoId,
     createdAt,
     updatedAt,
+    exigeLiberacaoMedica: data['exigeLiberacaoMedica'] === true,
   };
 }
 
@@ -177,6 +178,7 @@ export class FirestoreServicosRepository implements ServicosRepository {
       priceInCents: servico.precoEmCentavos,
       sinalInCents: servico.sinalEmCentavos,
       active: servico.ativo,
+      exigeLiberacaoMedica: servico.exigeLiberacaoMedica === true,
       updatedAt: servico.updatedAt || new Date().toISOString(),
     };
 

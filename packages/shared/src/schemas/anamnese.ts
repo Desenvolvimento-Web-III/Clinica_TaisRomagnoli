@@ -210,6 +210,21 @@ export const registrarLiberacaoMedicaInputSchema = z.object({
 
 export type RegistrarLiberacaoMedicaInput = z.infer<typeof registrarLiberacaoMedicaInputSchema>;
 
+export const registrarDocumentoLiberacaoMedicaInputSchema = z.object({
+  clienteId: z.string().trim().min(1),
+  nomeArquivo: z.string().trim().min(1).max(180),
+  contentType: z.enum(['application/pdf', 'image/jpeg', 'image/png']),
+  tamanhoBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(10 * 1024 * 1024),
+});
+
+export type RegistrarDocumentoLiberacaoMedicaInput = z.infer<
+  typeof registrarDocumentoLiberacaoMedicaInputSchema
+>;
+
 export const CONDICOES_LIBERACAO_MEDICA = [
   'tratamentoOncologico',
   'problemasCirculatorios',

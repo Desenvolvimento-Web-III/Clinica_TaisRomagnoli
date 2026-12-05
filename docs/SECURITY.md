@@ -24,6 +24,7 @@
   dígitos verificadores ocorre no fluxo de pagamento antes do envio ao provedor.
 - Histórico e pagamentos do perfil administrativo são legíveis somente pela administradora.
 - A anamnese é legível somente pelo cliente proprietário e pela administradora.
+- Documentos de liberação médica ficam em um caminho do Firebase Storage por cliente; a escrita é restrita ao próprio cliente, com limite de 10 MB e MIME PDF/JPEG/PNG. A leitura direta é restrita ao proprietário e a tokens com custom claim administrativa; o acesso administrativo requer `role: "admin"` ou `admin: true`.
 - Escritas em histórico, pagamentos e anamnese permanecem bloqueadas até a validação dos fluxos
   responsáveis por esses dados.
 - A modelagem de pagamentos para integração com a API do Mercado Pago

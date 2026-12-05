@@ -73,6 +73,7 @@ export const servicoInputSchema = z
       .min(5, 'A descrição deve ter no mínimo 5 caracteres')
       .max(1000, 'A descrição deve ter no máximo 1000 caracteres'),
     ativo: z.boolean().default(true),
+    exigeLiberacaoMedica: z.boolean().default(false),
     categoria: z.string().trim().max(50, 'A categoria deve ter no máximo 50 caracteres').optional(),
     profissionaisHabilitados: z
       .array(z.string().trim().min(1, 'ID do profissional não pode ser vazio.'))
@@ -153,6 +154,7 @@ export interface ServicoModel {
   profissionalPadraoId?: string;
   createdAt?: string;
   updatedAt?: string;
+  exigeLiberacaoMedica?: boolean;
 }
 
 /**
@@ -174,6 +176,7 @@ export const servicoDatabaseSchema = z
       .max(100, 'Percentual não pode exceder 100%'),
     descricao: z.string().trim().min(5, 'Descrição deve ter no mínimo 5 caracteres'),
     ativo: z.boolean(),
+    exigeLiberacaoMedica: z.boolean().optional().default(false),
     categoria: z.string().trim().optional(),
     imageSrc: z.string().optional(),
     imageAlt: z.string().optional(),
@@ -229,6 +232,7 @@ export const servicoFirestoreDocumentSchema = z.object({
   active: z.boolean().optional(),
   categoria: z.string().optional(),
   category: z.string().optional(),
+  exigeLiberacaoMedica: z.boolean().optional(),
   imageSrc: z.string().optional(),
   imageAlt: z.string().optional(),
   profissionaisHabilitados: z.array(z.string()).optional(),

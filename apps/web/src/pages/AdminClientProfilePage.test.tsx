@@ -96,6 +96,28 @@ describe('AdminClientProfilePage', () => {
     ).toBeInTheDocument();
   });
 
+  it('exibe o documento de liberação médica anexado à ficha no perfil administrativo', () => {
+    renderPage({
+      ...profile,
+      anamnesis: {
+        ...profile.anamnesis!,
+        liberacaoMedicaArquivo: {
+          nomeArquivo: 'atestado-medico.pdf',
+          contentType: 'application/pdf',
+          tamanhoBytes: 2048,
+          caminhoStorage: 'liberacoes-medicas/client-1/documento',
+          enviadoEm: '2026-08-10T12:00:00-03:00',
+        },
+      },
+    });
+
+    const medicalRelease = screen.getByTestId('anamnese-liberacao-medica-section');
+    expect(medicalRelease).toHaveTextContent('atestado-medico.pdf');
+    expect(
+      within(medicalRelease).getByRole('button', { name: 'Abrir documento' }),
+    ).toBeInTheDocument();
+  });
+
   it('exibe contraindicações, bloqueia confirmação pendente e permite aprovar e revogar liberação médica', async () => {
     const mockAtualizar = vi
       .fn()

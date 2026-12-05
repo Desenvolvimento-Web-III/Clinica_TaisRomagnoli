@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import type { DocumentoLiberacaoMedica } from '@clinica/shared';
 import { avaliarBloqueioContraindicacao, REGIOES_CORPO_OPCOES } from '../data/initial-anamnese';
 import type { FichaAnamneseData } from '../types/anamnese';
 
@@ -11,6 +12,11 @@ interface AnamneseSummaryCardProps {
   liberacaoMedicaAprovada?: boolean;
   liberacaoMedicaAprovadaEm?: string;
   liberacaoMedicaObservacoes?: string;
+  liberacaoMedicaArquivo?: DocumentoLiberacaoMedica;
+  onUploadDocumento?: (file: File) => void;
+  onAbrirDocumento?: () => void;
+  enviandoDocumento?: boolean;
+  erroDocumento?: string | null;
   onEdit: () => void;
 }
 
@@ -28,6 +34,11 @@ export function AnamneseSummaryCard({
   liberacaoMedicaAprovada,
   liberacaoMedicaAprovadaEm,
   liberacaoMedicaObservacoes,
+  liberacaoMedicaArquivo,
+  onUploadDocumento,
+  onAbrirDocumento,
+  enviandoDocumento = false,
+  erroDocumento,
   onEdit,
 }: AnamneseSummaryCardProps) {
   const avaliacao = avaliarBloqueioContraindicacao({
@@ -127,6 +138,65 @@ export function AnamneseSummaryCard({
             )}
           </div>
         </div>
+      )}
+
+      {avaliacao.exigeLiberacaoMedica && (
+        <section
+          aria-label="Documento de liberação médica"
+          className="space-y-3 rounded-2xl border border-[var(--color-info-border)] bg-[var(--color-info-bg)] p-5 text-[var(--color-info-text)]"
+        >
+          <div>
+            <h3 className="text-sm font-bold">Documento de liberação médica</h3>
+            <p className="mt-1 text-xs/5">
+              Anexe o atestado ou documento solicitado pela clínica. O arquivo ficará disponível
+              para você e para a administradora na sua ficha.
+            </p>
+          </div>
+          {liberacaoMedicaArquivo && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border-default)] bg-white p-3 text-[var(--color-text-primary)]">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">
+                  {liberacaoMedicaArquivo.nomeArquivo}
+                </p>
+                <p className="text-xs text-[var(--color-text-secondary)]">
+                  Enviado em {dateFormatter.format(new Date(liberacaoMedicaArquivo.enviadoEm))}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onAbrirDocumento}
+                className="min-h-10 rounded-xl border border-[var(--color-border-default)] px-3 py-2 text-xs font-semibold text-[var(--color-brand-deep)]"
+              >
+                Abrir documento
+              </button>
+            </div>
+          )}
+          {onUploadDocumento && (
+            <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-[var(--color-brand-strong)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--color-brand-deep)]">
+              {enviandoDocumento
+                ? 'Enviando documento…'
+                : liberacaoMedicaArquivo
+                  ? 'Substituir documento'
+                  : 'Anexar documento'}
+              <input
+                type="file"
+                accept="application/pdf,image/jpeg,image/png"
+                disabled={enviandoDocumento}
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (file) onUploadDocumento(file);
+                  event.currentTarget.value = '';
+                }}
+              />
+            </label>
+          )}
+          {erroDocumento && (
+            <p role="alert" className="text-xs font-semibold text-red-700">
+              {erroDocumento}
+            </p>
+          )}
+        </section>
       )}
 
       {avaliacao.exigeLiberacaoMedica && avaliacao.liberacaoMedicaAprovada && (

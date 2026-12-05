@@ -74,6 +74,7 @@ export function mapFichaAnamneseToAdminView(ficha: Partial<FichaAnamneseRecord>)
     liberacaoMedicaObservacoes: ficha.liberacaoMedicaObservacoes,
     liberacaoMedicaAprovadaEm: ficha.liberacaoMedicaAprovadaEm,
     liberacaoMedicaAprovadaPor: ficha.liberacaoMedicaAprovadaPor,
+    liberacaoMedicaArquivo: ficha.liberacaoMedicaArquivo,
   };
 }
 

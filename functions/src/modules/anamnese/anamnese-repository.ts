@@ -1,9 +1,10 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import type { FichaAnamneseRecord } from '@clinica/shared';
+import type { DocumentoLiberacaoMedica, FichaAnamneseRecord } from '@clinica/shared';
 
 export interface AnamneseRepository {
   salvar(clienteId: string, ficha: FichaAnamneseRecord): Promise<void>;
   obterPorClienteId(clienteId: string): Promise<FichaAnamneseRecord | null>;
+  salvarDocumentoLiberacao(clienteId: string, documento: DocumentoLiberacaoMedica): Promise<void>;
 }
 
 export class FirestoreAnamneseRepository implements AnamneseRepository {
@@ -51,6 +52,24 @@ export class FirestoreAnamneseRepository implements AnamneseRepository {
 
     return docSnap.data() as FichaAnamneseRecord;
   }
+
+  async salvarDocumentoLiberacao(
+    clienteId: string,
+    documento: DocumentoLiberacaoMedica,
+  ): Promise<void> {
+    const data = { liberacaoMedicaArquivo: documento, updatedAt: new Date().toISOString() };
+    await this.firestore.collection('anamneses').doc(clienteId).set(data, { merge: true });
+    try {
+      await this.firestore
+        .collection('clientes')
+        .doc(clienteId)
+        .collection('anamneses')
+        .doc('atual')
+        .set(data, { merge: true });
+    } catch {
+      // Mantém a ficha raiz como fonte principal quando a subcoleção não existe.
+    }
+  }
 }
 
 export class InMemoryAnamneseRepository implements AnamneseRepository {
@@ -62,6 +81,14 @@ export class InMemoryAnamneseRepository implements AnamneseRepository {
 
   async obterPorClienteId(clienteId: string): Promise<FichaAnamneseRecord | null> {
     return this.dados.get(clienteId) || null;
+  }
+
+  async salvarDocumentoLiberacao(
+    clienteId: string,
+    documento: DocumentoLiberacaoMedica,
+  ): Promise<void> {
+    const ficha = this.dados.get(clienteId);
+    if (ficha) this.dados.set(clienteId, { ...ficha, liberacaoMedicaArquivo: documento });
   }
 
   limpar(): void {

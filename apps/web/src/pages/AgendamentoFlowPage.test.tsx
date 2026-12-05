@@ -683,6 +683,22 @@ describe('AgendamentoFlowPage', () => {
         liberacaoMedicaAprovada: false,
       },
     });
+    vi.spyOn(serviceRepo, 'subscribeToServicesFromFirestore').mockImplementation((cb) => {
+      cb([
+        {
+          id: 'massagem-relaxante',
+          name: 'Massagem Relaxante',
+          description: 'Sessão de teste',
+          durationMinutes: 60,
+          priceInCents: 17000,
+          imageSrc: '',
+          imageAlt: 'Massagem Relaxante',
+          active: true,
+          exigeLiberacaoMedica: true,
+        },
+      ]);
+      return () => {};
+    });
     await renderFlow('/agendar/massagem-relaxante');
 
     fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
@@ -701,6 +717,34 @@ describe('AgendamentoFlowPage', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(/liberação médica prévia/i),
     );
     expect(criarAgendamento).not.toHaveBeenCalled();
+  });
+
+  it('não bloqueia serviço sem exigência de liberação médica mesmo com condição na ficha', async () => {
+    vi.spyOn(anamneseService, 'obterFichaAnamneseApi').mockResolvedValue({
+      sucesso: true,
+      dados: {
+        ...INITIAL_ANAMNESE_DATA,
+        consentimentoConfirmado: true,
+        tratamentoOncologico: { resposta: true, detalhes: 'Em acompanhamento médico' },
+        clienteId: 'cli-1',
+        submittedAt: '2026-10-10T10:00:00.000Z',
+        updatedAt: '2026-10-10T10:00:00.000Z',
+        pontosAtencao: ['Tratamento Oncológico: Em acompanhamento médico'],
+        exigeLiberacaoMedica: true,
+        contraindicacoes: ['Tratamento Oncológico: Em acompanhamento médico'],
+        liberacaoMedicaAprovada: false,
+      },
+    });
+
+    await renderFlow('/agendar/massagem-relaxante');
+    fireEvent.click(screen.getByTestId('dia-disponivel-2026-10-23'));
+    fireEvent.click(screen.getByTestId('slot-hora-11:00'));
+    fireEvent.click(screen.getByTestId('confirmar-agendamento-btn'));
+
+    expect(screen.getByText('Confirmação do Agendamento')).toBeInTheDocument();
+    expect(screen.queryByTestId('aviso-liberacao-medica-agendamento')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('avancar-pagamento-btn'));
+    expect(screen.getByRole('heading', { name: 'Pagamento do sinal' })).toBeInTheDocument();
   });
 
   it('não cria cobrança se o CPF do perfil não estiver válido', async () => {

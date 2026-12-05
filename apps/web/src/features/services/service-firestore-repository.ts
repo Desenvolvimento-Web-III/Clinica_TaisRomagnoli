@@ -172,6 +172,7 @@ export interface FirestoreServiceData {
   imageAlt?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+  exigeLiberacaoMedica?: boolean;
 }
 
 /** Compatibilidade temporária com consumidores legados; não injeta serviços no catálogo real. */
@@ -179,10 +180,14 @@ export function mergeServicesWithDefaultCatalog(
   firestoreServices: readonly Service[],
   baseCatalog: readonly Service[] = [],
 ): Service[] {
-  const firestoreById = new Map(firestoreServices.map((service) => [service.id.toLowerCase(), service]));
+  const firestoreById = new Map(
+    firestoreServices.map((service) => [service.id.toLowerCase(), service]),
+  );
   return [
     ...baseCatalog.map((service) => firestoreById.get(service.id.toLowerCase()) ?? service),
-    ...firestoreServices.filter((service) => !baseCatalog.some((base) => base.id.toLowerCase() === service.id.toLowerCase())),
+    ...firestoreServices.filter(
+      (service) => !baseCatalog.some((base) => base.id.toLowerCase() === service.id.toLowerCase()),
+    ),
   ];
 }
 
@@ -266,6 +271,7 @@ export function mapFirestoreDocToService(id: string, data: FirestoreServiceData)
     imageSrc,
     imageAlt,
     active,
+    exigeLiberacaoMedica: data.exigeLiberacaoMedica === true,
   };
 }
 
@@ -346,6 +352,7 @@ export interface UpsertServiceInput {
   descricao: string;
   ativo?: boolean;
   categoria?: string;
+  exigeLiberacaoMedica?: boolean;
 }
 
 /**
@@ -405,6 +412,7 @@ export async function saveServiceToFirestore(
     ativo: input.ativo !== undefined ? input.ativo : true,
     active: input.ativo !== undefined ? input.ativo : true,
     categoria: input.categoria || 'Corporal',
+    exigeLiberacaoMedica: input.exigeLiberacaoMedica === true,
     updatedAt: new Date().toISOString(),
   };
 
@@ -437,6 +445,7 @@ export async function toggleServiceStatus(
       sinalPercentual: service.sinalPercentual ?? 30,
       ativo: newActive,
       categoria: service.category || 'Corporal',
+      exigeLiberacaoMedica: service.exigeLiberacaoMedica === true,
     },
     customDb,
   );

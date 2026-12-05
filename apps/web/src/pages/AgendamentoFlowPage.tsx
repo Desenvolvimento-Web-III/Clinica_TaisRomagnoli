@@ -406,7 +406,7 @@ export function AgendamentoFlowPage() {
       );
       return;
     }
-    if (avaliacaoContraindicacao?.bloqueado) {
+    if (servicoAtual.exigeLiberacaoMedica && avaliacaoContraindicacao?.bloqueado) {
       setErroPagamento(
         'Este atendimento exige liberação médica prévia antes de confirmar a reserva.',
       );
@@ -764,7 +764,7 @@ export function AgendamentoFlowPage() {
       </header>
 
       <main className="mx-auto mt-6 max-w-4xl px-4 sm:px-6">
-        {avaliacaoContraindicacao?.bloqueado && (
+        {servicoAtual.exigeLiberacaoMedica && avaliacaoContraindicacao?.bloqueado && (
           <aside
             role="status"
             data-testid="aviso-liberacao-medica-agendamento"
