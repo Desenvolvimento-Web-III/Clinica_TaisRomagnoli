@@ -127,21 +127,28 @@ describe('AdminAgendaCalendario', () => {
   });
 
   it('não oferece conclusão para atendimentos futuros', () => {
-    const appointment = agendamentoHoje();
-    const onCompleteAppointment = vi.fn();
-    render(
-      <AdminAgendaCalendario
-        bloqueios={[]}
-        agendamentos={[appointment]}
-        isLoading={false}
-        error={null}
-        onRefresh={vi.fn()}
-        onCompleteAppointment={onCompleteAppointment}
-      />,
-    );
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 5, 10, 9, 0, 0, 0));
+      const appointment = agendamentoHoje();
+      const onCompleteAppointment = vi.fn();
+      render(
+        <AdminAgendaCalendario
+          bloqueios={[]}
+          agendamentos={[appointment]}
+          isLoading={false}
+          error={null}
+          onRefresh={vi.fn()}
+          onCompleteAppointment={onCompleteAppointment}
+        />,
+      );
 
-    expect(screen.queryByTestId('concluir-agendamento-booking-today')).not.toBeInTheDocument();
-    expect(onCompleteAppointment).not.toHaveBeenCalled();
+      expect(screen.getByTestId('calendar-appointment-booking-today')).toBeInTheDocument();
+      expect(screen.queryByTestId('concluir-agendamento-booking-today')).not.toBeInTheDocument();
+      expect(onCompleteAppointment).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('marca em cinza a folga ativa de dia inteiro e informa o motivo', () => {
