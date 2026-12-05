@@ -555,7 +555,7 @@ export function AgendamentoFlowPage() {
           onSelectData={(isoDate) => setDataSelecionada(isoDate)}
           onSelectHorario={(hora) => setHorarioSelecionado(hora)}
           onConfirmar={() => {
-            if (anamneseCompleta !== true) {
+            if (!currentUser || anamneseCompleta !== true) {
               return;
             }
             if (!horarioSelecionado) return;
@@ -1010,6 +1010,10 @@ export function AgendamentoFlowPage() {
                 data-testid="avancar-pagamento-btn"
                 disabled={criandoPagamento}
                 onClick={() => {
+                  if (!currentUser) {
+                    navigate('/login', { replace: true });
+                    return;
+                  }
                   if (creditoCobreSinal || escolhaCreditoDifereDoPix) {
                     void handleFinalizarPix();
                     return;

@@ -5,6 +5,7 @@ import { BottomNav } from '@/features/agendamentos/components/BottomNav';
 import { AuthenticatedUserNav } from '@/features/auth/components/AuthenticatedUserNav';
 import { useOptionalAuth } from '@/features/auth/auth-context';
 import { PwaInstallBanner, OfflineNotice } from '@/features/pwa';
+import { NotificationToast } from '@/features/notifications/components/NotificationToast';
 
 export type ActiveTab =
   'inicio' | 'agendar' | 'agendamentos' | 'notificacoes' | 'perfil' | 'admin_horarios';
@@ -69,6 +70,7 @@ export function AppShell({
 
       {/* Alerta sutil quando usuário perde conexão com a internet */}
       <OfflineNotice />
+      <NotificationToast userUid={currentUser?.uid} />
 
       {/* Cabeçalho Fixo / Sticky com Navegação Adaptativa */}
       <header className="sticky top-0 z-40 border-b border-[var(--color-border-default)] bg-white/95 backdrop-blur-xl">

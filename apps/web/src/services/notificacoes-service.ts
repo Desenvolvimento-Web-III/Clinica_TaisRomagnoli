@@ -170,6 +170,7 @@ export async function buscarNotificacoesRemotas(
 export function ouvirNotificacoesClienteEmTempoReal(
   userUid: string,
   onAtualizacao: (notificacoesRemotas: ClientNotification[]) => void,
+  onNovaNotificacao?: (notificacao: ClientNotification) => void,
 ): Unsubscribe | null {
   if (!db || !userUid) return null;
 
@@ -180,9 +181,24 @@ export function ouvirNotificacoesClienteEmTempoReal(
       firestoreLimit(50),
     );
 
+    let snapshotInicialRecebido = false;
+
     return onSnapshot(
       q,
       (snapshot) => {
+        const novasNotificacoes = snapshotInicialRecebido
+          ? snapshot
+              .docChanges()
+              .filter((change) => change.type === 'added')
+              .map((change) =>
+                mapNotificacaoInternaToClientNotification({
+                  ...(change.doc.data() as Partial<NotificacaoInterna>),
+                  id: change.doc.id,
+                }),
+              )
+          : [];
+        snapshotInicialRecebido = true;
+
         if (snapshot.empty) return;
         const remotas = snapshot.docs.map((docSnap) => {
           const data = docSnap.data() as Partial<NotificacaoInterna>;
@@ -193,6 +209,9 @@ export function ouvirNotificacoesClienteEmTempoReal(
         });
 
         onAtualizacao(remotas);
+        if (onNovaNotificacao) {
+          novasNotificacoes.filter((item) => !item.lida).forEach((item) => onNovaNotificacao(item));
+        }
       },
       () => {
         // Ignora erro de listener silenciosamente

@@ -12,7 +12,9 @@ export const WELCOME_NOTIFICATION_ID = 'notif-boas-vindas';
 export const ANAMNESE_NOTIFICATION_ID = 'notif-ficha-anamnese';
 export const DEFAULT_NOTIFICATIONS: ReadonlyArray<ClientNotification> = [];
 
-export function createInitialProfileNotifications(_displayName?: string | null): ClientNotification[] {
+export function createInitialProfileNotifications(
+  _displayName?: string | null,
+): ClientNotification[] {
   void _displayName;
   return [];
 }
@@ -64,7 +66,10 @@ export function markClientNotificationAsRead(
   if (userUid) void marcarNotificacaoLidaBackend(notificationId, userUid);
 }
 
-export function useClientNotifications(userUid?: string | null) {
+export function useClientNotifications(
+  userUid?: string | null,
+  onNovaNotificacao?: (notificacao: ClientNotification) => void,
+) {
   const [notifications, setNotifications] = useState<ClientNotification[]>([]);
   const [anamnesePendente, setAnamnesePendente] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -95,37 +100,50 @@ export function useClientNotifications(userUid?: string | null) {
         setAnamnesePendente(false);
       }
     });
-    if (!userUid) return () => { ativo = false; };
+    if (!userUid)
+      return () => {
+        ativo = false;
+      };
 
-    void obterFichaAnamneseApi(userUid).then((res) => {
-      if (!ativo) return;
-      setAnamnesePendente(
-        !(res.sucesso && res.dados && fichaAnamneseSchema.safeParse(res.dados).success),
-      );
-    }).catch(() => {
-      if (ativo) setAnamnesePendente(true);
-    });
+    void obterFichaAnamneseApi(userUid)
+      .then((res) => {
+        if (!ativo) return;
+        setAnamnesePendente(
+          !(res.sucesso && res.dados && fichaAnamneseSchema.safeParse(res.dados).success),
+        );
+      })
+      .catch(() => {
+        if (ativo) setAnamnesePendente(true);
+      });
 
     void buscarNotificacoesRemotas(userUid).then((items) => {
       if (ativo) setNotifications(items);
     });
-    const unsubscribe = ouvirNotificacoesClienteEmTempoReal(userUid, (items) => {
-      if (ativo) setNotifications(items);
-    });
+    const unsubscribe = ouvirNotificacoesClienteEmTempoReal(
+      userUid,
+      (items) => {
+        if (ativo) setNotifications(items);
+      },
+      (item) => {
+        if (ativo) onNovaNotificacao?.(item);
+      },
+    );
     return () => {
       ativo = false;
       unsubscribe?.();
     };
-  }, [userUid]);
+  }, [userUid, onNovaNotificacao]);
 
   useEffect(() => {
     const atualizarFicha = () => {
       if (!userUid) return;
-      void obterFichaAnamneseApi(userUid).then((res) => {
-        setAnamnesePendente(
-          !(res.sucesso && res.dados && fichaAnamneseSchema.safeParse(res.dados).success),
-        );
-      }).catch(() => setAnamnesePendente(true));
+      void obterFichaAnamneseApi(userUid)
+        .then((res) => {
+          setAnamnesePendente(
+            !(res.sucesso && res.dados && fichaAnamneseSchema.safeParse(res.dados).success),
+          );
+        })
+        .catch(() => setAnamnesePendente(true));
     };
     window.addEventListener('anamnese:atualizada', atualizarFicha);
     return () => window.removeEventListener('anamnese:atualizada', atualizarFicha);
