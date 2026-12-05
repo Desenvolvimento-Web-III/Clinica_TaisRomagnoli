@@ -1,7 +1,11 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { INITIAL_ANAMNESE_DATA, avaliarBloqueioContraindicacao, calcularPontosAtencao } from '@clinica/shared';
+import {
+  INITIAL_ANAMNESE_DATA,
+  avaliarBloqueioContraindicacao,
+  calcularPontosAtencao,
+} from '@clinica/shared';
 import * as anamneseService from '@/services/anamnese-service';
 import { FichaAnamnesePage } from './FichaAnamnesePage';
 
@@ -37,25 +41,27 @@ describe('FichaAnamnesePage', () => {
       logout: vi.fn(),
     });
     vi.spyOn(anamneseService, 'obterFichaAnamneseApi').mockResolvedValue({ sucesso: true });
-    vi.spyOn(anamneseService, 'salvarFichaAnamneseApi').mockImplementation(async (dados, clienteId) => {
-      const record = {
-        ...dados,
-        clienteId: clienteId ?? 'client-123',
-        submittedAt: '2026-11-25T10:00:00.000Z',
-        updatedAt: '2026-11-25T10:00:00.000Z',
-        pontosAtencao: calcularPontosAtencao(dados),
-      };
-      const avaliacao = avaliarBloqueioContraindicacao(record);
-      return {
-        sucesso: true,
-        dados: {
-          ...record,
-          exigeLiberacaoMedica: avaliacao.exigeLiberacaoMedica,
-          contraindicacoes: avaliacao.contraindicacoes,
-          liberacaoMedicaAprovada: avaliacao.liberacaoMedicaAprovada,
-        },
-      };
-    });
+    vi.spyOn(anamneseService, 'salvarFichaAnamneseApi').mockImplementation(
+      async (dados, clienteId) => {
+        const record = {
+          ...dados,
+          clienteId: clienteId ?? 'client-123',
+          submittedAt: '2026-11-25T10:00:00.000Z',
+          updatedAt: '2026-11-25T10:00:00.000Z',
+          pontosAtencao: calcularPontosAtencao(dados),
+        };
+        const avaliacao = avaliarBloqueioContraindicacao(record);
+        return {
+          sucesso: true,
+          dados: {
+            ...record,
+            exigeLiberacaoMedica: avaliacao.exigeLiberacaoMedica,
+            contraindicacoes: avaliacao.contraindicacoes,
+            liberacaoMedicaAprovada: avaliacao.liberacaoMedicaAprovada,
+          },
+        };
+      },
+    );
   });
 
   it('renderiza o cabeçalho, aviso de privacidade e a primeira etapa (Queixa)', () => {
@@ -75,6 +81,45 @@ describe('FichaAnamnesePage', () => {
       screen.getByRole('heading', { name: /1\. objetivo e queixa principal/i }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/objetivo principal do atendimento/i)).toBeInTheDocument();
+  });
+
+  it('abre o resumo quando já existe uma ficha completa salva e permite editar', async () => {
+    vi.mocked(anamneseService.obterFichaAnamneseApi).mockResolvedValue({
+      sucesso: true,
+      dados: {
+        ...INITIAL_ANAMNESE_DATA,
+        consentimentoConfirmado: true,
+        clienteId: 'client-123',
+        submittedAt: '2026-11-25T10:00:00.000Z',
+        updatedAt: '2026-11-25T10:00:00.000Z',
+        pontosAtencao: [],
+        exigeLiberacaoMedica: false,
+        contraindicacoes: [],
+        liberacaoMedicaAprovada: false,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/anamnese']}>
+        <Routes>
+          <Route path="/anamnese" element={<FichaAnamnesePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: /ficha de anamnese preenchida com sucesso!/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /editar respostas/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: /1\. objetivo e queixa principal/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /editar respostas/i }));
+
+    expect(
+      await screen.findByRole('heading', { name: /1\. objetivo e queixa principal/i }),
+    ).toBeInTheDocument();
   });
 
   it('permite navegar entre as seções usando os botões e os indicadores de etapa', async () => {

@@ -126,6 +126,11 @@ export function FichaAnamnesePage() {
       setSavedUpdatedAt(ficha.updatedAt);
       setLiberacaoState(nextLiberacao);
       setPreviousContraindicationKeys(listarChavesContraindicacao(syncedData));
+
+      if (fichaAnamneseSchema.safeParse(syncedData).success) {
+        setCompletedSections(new Set(['queixa', 'saude', 'habitos', 'consentimento']));
+        setIsSuccess(true);
+      }
     });
 
     return () => {
