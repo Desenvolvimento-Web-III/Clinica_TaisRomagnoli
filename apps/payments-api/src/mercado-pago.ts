@@ -186,6 +186,8 @@ export function verifyMercadoPagoWebhookSignature(input: {
   requestId: string | undefined;
   dataId: string | undefined;
   secret: string;
+  maxAgeSeconds?: number;
+  nowMs?: number;
 }): boolean {
   if (!input.signature || !input.requestId || !input.dataId || !input.secret) return false;
 
@@ -199,7 +201,18 @@ export function verifyMercadoPagoWebhookSignature(input: {
   );
   const timestamp = fields.ts;
   const receivedSignature = fields.v1;
-  if (!timestamp || !receivedSignature) return false;
+  if (!timestamp || !receivedSignature || !/^\d+$/.test(timestamp)) return false;
+
+  if (typeof input.maxAgeSeconds === 'number' && input.maxAgeSeconds > 0) {
+    const parsedTs = Number(timestamp);
+    if (!Number.isSafeInteger(parsedTs)) return false;
+    // Mercado Pago envia ts em segundos (10 dígitos) ou milissegundos (13 dígitos)
+    const timestampMs = timestamp.length >= 13 ? parsedTs : parsedTs * 1000;
+    const nowMs = input.nowMs ?? Date.now();
+    if (Math.abs(nowMs - timestampMs) > input.maxAgeSeconds * 1000) {
+      return false;
+    }
+  }
 
   const manifest = `id:${input.dataId.toLowerCase()};request-id:${input.requestId};ts:${timestamp};`;
   const expected = createHmac('sha256', input.secret).update(manifest).digest();
