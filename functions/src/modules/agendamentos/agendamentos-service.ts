@@ -767,6 +767,37 @@ export async function atualizarStatusAgendamento(
 
   if (parsed.novoStatus === 'confirmado') {
     await verificarBloqueioConfirmacaoPorAnamnese(agendamento.clienteId, anamneseRepo);
+
+    const dataYmd = agendamento.dataHoraInicio.slice(0, 10);
+    const existentesNoDia = await repo.listarPorProfissionalEData(
+      agendamento.profissionalId,
+      dataYmd,
+    );
+    const conflitoConfirmacao = existentesNoDia.find(
+      (outro) =>
+        outro.id !== agendamento.id &&
+        (outro.status === 'confirmado' ||
+          outro.status === 'em_andamento' ||
+          outro.status === 'concluido') &&
+        verificarConflitoHorarios(
+          {
+            inicioIso: agendamento.dataHoraInicio,
+            fimIso: agendamento.dataHoraFim,
+            intervaloMinutos: agendamento.intervaloAposMinutos,
+          },
+          {
+            inicioIso: outro.dataHoraInicio,
+            fimIso: outro.dataHoraFim,
+            intervaloMinutos: outro.intervaloAposMinutos,
+          },
+        ),
+    );
+    if (conflitoConfirmacao) {
+      throw new AgendamentoBusinessError(
+        'Não é possível confirmar este agendamento: já existe outro atendimento confirmado para o mesmo horário ou dentro do intervalo de 30 minutos.',
+        409,
+      );
+    }
   }
 
   const atualizado: Agendamento = {

@@ -1908,6 +1908,7 @@ describe('Agendamentos Service (Functions Backend)', () => {
         anamneseRepo,
       );
       expect(confirmadoSemFicha.status).toBe('confirmado');
+      repo.limpar();
 
       await salvarFichaAnamneseService({
         input: {
