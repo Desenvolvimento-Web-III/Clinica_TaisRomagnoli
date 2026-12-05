@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Agendamento } from '@clinica/shared';
 
 type CalendarView = 'week' | 'month';
@@ -9,6 +9,7 @@ interface AdminAgendaCalendarioProps {
   error: string | null;
   onRefresh: () => void;
   onEditAppointment?: (appointment: Agendamento) => void;
+  onCompleteAppointment?: (appointment: Agendamento) => void;
 }
 
 const NOMES_DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -76,11 +77,18 @@ export function AdminAgendaCalendario({
   error,
   onRefresh,
   onEditAppointment,
+  onCompleteAppointment,
 }: AdminAgendaCalendarioProps) {
   const [view, setView] = useState<CalendarView>('week');
   const [periodDate, setPeriodDate] = useState(() => dateAtNoon(new Date()));
   const [selectedDate, setSelectedDate] = useState(() => toDateKey(new Date()));
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
   const todayKey = toDateKey(new Date());
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setCurrentTime(Date.now()), 30_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   const appointmentsByDate = useMemo(() => {
     const grouped = new Map<string, Agendamento[]>();
@@ -320,6 +328,19 @@ export function AdminAgendaCalendario({
                   <span className="w-fit rounded-full border border-[var(--color-border-default)] px-2.5 py-1 text-xs font-semibold capitalize text-[var(--color-text-secondary)]">
                     {appointment.status.replace('_', ' ')}
                   </span>
+                  {onCompleteAppointment &&
+                    (appointment.status === 'confirmado' ||
+                      appointment.status === 'em_andamento') &&
+                    new Date(appointment.dataHoraFim).getTime() <= currentTime && (
+                      <button
+                        type="button"
+                        data-testid={`concluir-agendamento-${appointment.id}`}
+                        onClick={() => onCompleteAppointment(appointment)}
+                        className="min-h-9 rounded-lg border border-[var(--color-success-border)] bg-[var(--color-success-bg)] px-3 text-xs font-semibold text-[var(--color-success-text)] hover:opacity-80"
+                      >
+                        Marcar como realizado
+                      </button>
+                    )}
                   {onEditAppointment &&
                     appointment.status !== 'cancelado' &&
                     appointment.status !== 'concluido' && (
