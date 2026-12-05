@@ -78,6 +78,9 @@ describe('AdminClientProfilePage', () => {
       .closest('section');
     expect(history).not.toBeNull();
     expect(within(history!).getByText('Massagem relaxante')).toBeInTheDocument();
+    expect(
+      within(history!).getByRole('region', { name: 'Lista do histórico de atendimentos' }),
+    ).toHaveClass('max-h-[60vh]', 'overflow-y-auto');
 
     const payments = screen.getByRole('heading', { name: 'Pagamentos' }).closest('section');
     expect(payments).not.toBeNull();
