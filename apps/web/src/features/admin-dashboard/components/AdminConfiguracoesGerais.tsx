@@ -644,7 +644,7 @@ export function AdminConfiguracoesGerais() {
                   <span>WhatsApp (Mensagem assistida)</span>
                 </label>
 
-                <label className="flex items-center gap-2 text-sm text-[var(--color-text-primary)] cursor-pointer">
+                <label hidden className="hidden">
                   <input
                     type="checkbox"
                     checked={settings.lembretes?.canais.email ?? true}

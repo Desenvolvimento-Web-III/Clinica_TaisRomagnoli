@@ -292,7 +292,9 @@ export function NotificationsPage() {
                       {item.mensagem}
                     </p>
                     {item.id === ANAMNESE_NOTIFICATION_ID ? (
-                      <p className="mt-2 text-xs font-semibold text-amber-800">Aviso fixo até o preenchimento e salvamento da ficha.</p>
+                      <p className="mt-2 text-xs font-semibold text-amber-800">
+                        Aviso fixo até o preenchimento e salvamento da ficha.
+                      </p>
                     ) : null}
 
                     {/* Ações da Notificação */}
@@ -345,7 +347,7 @@ export function NotificationsPage() {
                 Preferências de Comunicação
               </h2>
               <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                Personalize os avisos recebidos por WhatsApp e e-mail no seu perfil.
+                Personalize os avisos do WhatsApp e os lembretes de sessão no seu perfil.
               </p>
             </div>
             <Link
