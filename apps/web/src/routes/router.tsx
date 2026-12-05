@@ -29,19 +29,35 @@ export const router = createBrowserRouter([
   },
   {
     path: '/agendar/:serviceId',
-    element: <AgendamentoFlowPage />,
+    element: (
+      <ProtectedRoute>
+        <AgendamentoFlowPage />
+      </ProtectedRoute>
+    ),
   },
   {
     path: '/agendar',
-    element: <AgendamentoFlowPage />,
+    element: (
+      <ProtectedRoute>
+        <AgendamentoFlowPage />
+      </ProtectedRoute>
+    ),
   },
   {
     path: '/agendamentos/reagendar/:id',
-    element: <ReagendamentoPage />,
+    element: (
+      <ProtectedRoute>
+        <ReagendamentoPage />
+      </ProtectedRoute>
+    ),
   },
   {
     path: '/agendamentos/reagendar',
-    element: <ReagendamentoPage />,
+    element: (
+      <ProtectedRoute>
+        <ReagendamentoPage />
+      </ProtectedRoute>
+    ),
   },
   {
     path: '/servicos',
