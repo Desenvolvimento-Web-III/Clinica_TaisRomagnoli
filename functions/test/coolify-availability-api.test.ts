@@ -1,3 +1,6 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONFIGURACAO_HORARIOS_PADRAO } from '@clinica/shared';
 import type { AddressInfo } from 'node:net';
@@ -9,6 +12,7 @@ import {
   cancelarAgendamentoExistente,
 } from '../src/modules/agendamentos/agendamentos-service.js';
 import { registrarLiberacaoMedicaService } from '../src/modules/anamnese/anamnese-service.js';
+import { DocumentoLiberacaoStorage } from '../src/modules/anamnese/documento-storage.js';
 import { createCoolifyApi } from '../src/coolify-availability-api.js';
 
 const ALLOWED_ORIGIN = 'https://clinica.kndevs.tech';
@@ -111,68 +115,6 @@ describe('Coolify API de disponibilidade', () => {
       clienteId: 'cliente-1',
       mensagem: 'Anexe o atestado antes de agendar.',
     });
-  });
-
-  it('registra os metadados do documento anexado pelo próprio cliente', async () => {
-    const documento = {
-      nomeArquivo: 'atestado.pdf',
-      contentType: 'application/pdf',
-      tamanhoBytes: 2048,
-      caminhoStorage: 'liberacoes-medicas/user-1/documento',
-      enviadoEm: '2026-12-04T12:00:00.000Z',
-    } as const;
-    const registerMedicalDocument = vi.fn().mockResolvedValue(documento);
-    const baseUrl = await startServer({
-      authVerifier: verifierFor({ role: 'client', admin: false }),
-      registerMedicalDocument,
-    });
-
-    const response = await fetch(`${baseUrl}/registrarDocumentoLiberacaoMedica`, {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer client-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        clienteId: 'user-1',
-        nomeArquivo: 'atestado.pdf',
-        contentType: 'application/pdf',
-        tamanhoBytes: 2048,
-      }),
-    });
-
-    expect(response.status).toBe(200);
-    expect(registerMedicalDocument).toHaveBeenCalledWith({
-      clienteId: 'user-1',
-      nomeArquivo: 'atestado.pdf',
-      contentType: 'application/pdf',
-      tamanhoBytes: 2048,
-    });
-  });
-
-  it('impede cliente de registrar documento para ficha de outra pessoa', async () => {
-    const registerMedicalDocument = vi.fn();
-    const baseUrl = await startServer({
-      authVerifier: verifierFor({ role: 'client', admin: false }),
-      registerMedicalDocument,
-    });
-
-    const response = await fetch(`${baseUrl}/registrarDocumentoLiberacaoMedica`, {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer client-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        clienteId: 'outro-cliente',
-        nomeArquivo: 'atestado.pdf',
-        contentType: 'application/pdf',
-        tamanhoBytes: 2048,
-      }),
-    });
-
-    expect(response.status).toBe(403);
-    expect(registerMedicalDocument).not.toHaveBeenCalled();
   });
 
   it('nega atualização de liberação médica para cliente e não chama o serviço', async () => {
@@ -364,5 +306,74 @@ describe('Coolify API de disponibilidade', () => {
         },
       }),
     );
+  });
+});
+
+describe('documento de liberação médica no servidor', () => {
+  const pdf = Buffer.from('%PDF-1.7 teste');
+  let pasta = '';
+
+  afterEach(async () => {
+    if (pasta) await rm(pasta, { recursive: true, force: true });
+    pasta = '';
+  });
+
+  async function iniciar(falharRegistro = false) {
+    pasta = await mkdtemp(join(tmpdir(), 'docs-'));
+    let atual: Record<string, unknown> | undefined;
+    const baseUrl = await startServer({
+      authVerifier: verifierFor({ role: 'client', admin: false }),
+      documentStorage: new DocumentoLiberacaoStorage(pasta),
+      registerMedicalDocument: async (input, caminhoStorage) => {
+        if (falharRegistro) throw new Error('falha');
+        const caminhoAnterior = atual?.['caminhoStorage'] as string | undefined;
+        const documento = { ...input, caminhoStorage, enviadoEm: '2026-12-05T12:00:00.000Z' };
+        atual = documento;
+        return { documento, caminhoAnterior };
+      },
+      findMedicalDocument: async () => atual as never,
+    });
+    const enviar = (corpo: Buffer, clienteId = 'user-1') =>
+      fetch(
+        `${baseUrl}/enviarDocumentoLiberacaoMedica?clienteId=${clienteId}&nomeArquivo=atestado.pdf`,
+        {
+          method: 'POST',
+          headers: { Authorization: 'Bearer t', 'Content-Type': 'application/pdf' },
+          body: new Uint8Array(corpo),
+        },
+      );
+    const baixar = (clienteId = 'user-1') =>
+      fetch(`${baseUrl}/baixarDocumentoLiberacaoMedica?clienteId=${clienteId}`, {
+        headers: { Authorization: 'Bearer t' },
+      });
+    return { enviar, baixar };
+  }
+
+  it('salva, substitui sem acumular e devolve o arquivo ao dono', async () => {
+    const { enviar, baixar } = await iniciar();
+    expect((await enviar(pdf)).status).toBe(200);
+    expect((await enviar(pdf)).status).toBe(200);
+    expect(await readdir(join(pasta, 'user-1'))).toHaveLength(1);
+    const resposta = await baixar();
+    expect(resposta.headers.get('content-type')).toBe('application/pdf');
+    expect(Buffer.from(await resposta.arrayBuffer())).toEqual(pdf);
+  });
+
+  it('nega envio e leitura de ficha de outra pessoa', async () => {
+    const { enviar, baixar } = await iniciar();
+    expect((await enviar(pdf, 'outro')).status).toBe(403);
+    expect((await baixar('outro')).status).toBe(403);
+  });
+
+  it('recusa conteúdo falso e arquivo acima de 10 MB', async () => {
+    const { enviar } = await iniciar();
+    expect((await enviar(Buffer.from('<html>'))).status).toBe(400);
+    expect((await enviar(Buffer.alloc(10 * 1024 * 1024 + 1))).status).toBe(413);
+  });
+
+  it('não deixa arquivo órfão quando o registro falha', async () => {
+    const { enviar } = await iniciar(true);
+    expect((await enviar(pdf)).status).toBe(500);
+    expect(await readdir(join(pasta, 'user-1'))).toHaveLength(0);
   });
 });

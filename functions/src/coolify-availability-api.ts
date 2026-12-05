@@ -14,6 +14,11 @@ import {
   salvarFichaAnamneseService,
   registrarLiberacaoMedicaService,
 } from './modules/anamnese/anamnese-service.js';
+import {
+  conteudoCorresponde,
+  DocumentoLiberacaoStorage,
+  MAX_DOCUMENTO_BYTES,
+} from './modules/anamnese/documento-storage.js';
 import { FirestoreAuditoriaRepository } from './modules/auditoria/auditoria-repository.js';
 import { registrarAuditoria } from './modules/auditoria/auditoria-service.js';
 import { FirestoreAgendamentosRepository } from './modules/agendamentos/agendamentos-repository.js';
@@ -151,7 +156,10 @@ interface CoolifyApiDependencies {
   updateMedicalRelease: typeof registrarLiberacaoMedicaService;
   registerMedicalDocument: (
     input: RegistrarDocumentoLiberacaoMedicaInput,
-  ) => Promise<DocumentoLiberacaoMedica>;
+    caminhoStorage: string,
+  ) => Promise<{ documento: DocumentoLiberacaoMedica; caminhoAnterior?: string }>;
+  findMedicalDocument: (clienteId: string) => Promise<DocumentoLiberacaoMedica | undefined>;
+  documentStorage: DocumentoLiberacaoStorage;
   notifyMedicalReleaseRequested: (input: { clienteId: string; mensagem?: string }) => Promise<void>;
 }
 
@@ -179,7 +187,7 @@ export function createCoolifyApi(
   const updateMedicalRelease = overrides.updateMedicalRelease ?? registrarLiberacaoMedicaService;
   const registerMedicalDocument =
     overrides.registerMedicalDocument ??
-    (async (input: RegistrarDocumentoLiberacaoMedicaInput) => {
+    (async (input: RegistrarDocumentoLiberacaoMedicaInput, caminhoStorage: string) => {
       const repo = new FirestoreAnamneseRepository(firestore);
       const ficha = await repo.obterPorClienteId(input.clienteId);
       if (!ficha) throw new AnamneseBusinessError('Ficha de anamnese não encontrada.', 404);
@@ -193,12 +201,19 @@ export function createCoolifyApi(
         nomeArquivo: input.nomeArquivo,
         contentType: input.contentType,
         tamanhoBytes: input.tamanhoBytes,
-        caminhoStorage: `liberacoes-medicas/${input.clienteId}/documento`,
+        caminhoStorage,
         enviadoEm: new Date().toISOString(),
       };
       await repo.salvarDocumentoLiberacao(input.clienteId, documento);
-      return documento;
+      return { documento, caminhoAnterior: ficha.liberacaoMedicaArquivo?.caminhoStorage };
     });
+  const findMedicalDocument =
+    overrides.findMedicalDocument ??
+    (async (clienteId: string) =>
+      (await new FirestoreAnamneseRepository(firestore).obterPorClienteId(clienteId))
+        ?.liberacaoMedicaArquivo);
+  const documentStorage =
+    overrides.documentStorage ?? new DocumentoLiberacaoStorage(process.env['UPLOADS_DIR']?.trim());
   const notifyMedicalReleaseRequested =
     overrides.notifyMedicalReleaseRequested ??
     (async (input: { clienteId: string; mensagem?: string }) => {
@@ -383,50 +398,94 @@ export function createCoolifyApi(
       return;
     }
 
-    if (url.pathname === '/registrarDocumentoLiberacaoMedica' && request.method === 'POST') {
+    if (url.pathname === '/enviarDocumentoLiberacaoMedica') {
+      if (request.method !== 'POST') {
+        response.setHeader('Allow', 'POST, OPTIONS');
+        sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
+        return;
+      }
       try {
         const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
-        const payload = registrarDocumentoLiberacaoMedicaInputSchema.safeParse(
-          await readJsonBody(request),
-        );
-        if (!payload.success) {
-          sendJson(response, 400, { error: 'Dados do documento de liberação médica inválidos.' });
-          return;
-        }
-        if (!user.isAdmin && payload.data.clienteId !== user.uid) {
+        const clienteId = url.searchParams.get('clienteId') ?? '';
+        if (!user.isAdmin && clienteId !== user.uid) {
           sendJson(response, 403, { error: 'Acesso não autorizado a esta ficha.' });
           return;
         }
+        const conteudo = await readBinaryBody(request, MAX_DOCUMENTO_BYTES);
+        const payload = registrarDocumentoLiberacaoMedicaInputSchema.safeParse({
+          clienteId,
+          nomeArquivo: url.searchParams.get('nomeArquivo'),
+          contentType: request.headers['content-type'],
+          tamanhoBytes: conteudo.length,
+        });
+        if (!payload.success || !conteudoCorresponde(conteudo, payload.data.contentType)) {
+          sendJson(response, 400, {
+            error: 'Envie um arquivo PDF, JPG ou PNG válido de até 10 MB.',
+          });
+          return;
+        }
 
-        const documento = await registerMedicalDocument(payload.data);
+        const caminho = await documentStorage.salvar(payload.data.clienteId, conteudo);
+        let registro;
+        try {
+          registro = await registerMedicalDocument(payload.data, caminho);
+        } catch (error) {
+          await documentStorage.remover(payload.data.clienteId, caminho);
+          throw error;
+        }
+        if (registro.caminhoAnterior?.startsWith('servidor/')) {
+          try {
+            await documentStorage.remover(payload.data.clienteId, registro.caminhoAnterior);
+          } catch (error) {
+            console.error('Erro ao remover o documento anterior:', error);
+          }
+        }
+
         sendJson(response, 200, {
           sucesso: true,
           mensagem: 'Documento de liberação médica registrado na ficha.',
-          dados: documento,
+          dados: registro.documento,
         });
-        return;
       } catch (error) {
-        if (error instanceof AuthError || error instanceof AnamneseBusinessError) {
-          sendJson(response, error.statusCode, { error: error.message });
-          return;
-        }
-        if (error instanceof SyntaxError) {
-          sendJson(response, 400, { error: 'O corpo da requisição não contém JSON válido.' });
-          return;
-        }
-        if (error instanceof RequestBodyError) {
-          sendJson(response, error.statusCode, { error: error.message });
-          return;
-        }
-        console.error('Erro ao registrar documento de liberação médica no serviço Coolify:', error);
-        sendJson(response, 500, { error: 'Erro interno ao registrar o documento.' });
-        return;
+        sendDocumentError(response, error, 'Erro interno ao registrar o documento.');
       }
+      return;
     }
 
-    if (url.pathname === '/registrarDocumentoLiberacaoMedica' && request.method !== 'POST') {
-      response.setHeader('Allow', 'POST, OPTIONS');
-      sendJson(response, 405, { error: 'Método não permitido. Use POST.' });
+    if (url.pathname === '/baixarDocumentoLiberacaoMedica') {
+      if (request.method !== 'GET') {
+        response.setHeader('Allow', 'GET, OPTIONS');
+        sendJson(response, 405, { error: 'Método não permitido. Use GET.' });
+        return;
+      }
+      try {
+        const user = await extrairUsuarioAutenticado(request.headers.authorization, authVerifier);
+        const clienteId = url.searchParams.get('clienteId') ?? '';
+        if (!user.isAdmin && clienteId !== user.uid) {
+          sendJson(response, 403, { error: 'Acesso não autorizado a esta ficha.' });
+          return;
+        }
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(clienteId)) {
+          sendJson(response, 400, { error: 'Identificador de cliente inválido.' });
+          return;
+        }
+        const documento = await findMedicalDocument(clienteId);
+        if (!documento) {
+          sendJson(response, 404, { error: 'Nenhum documento anexado a esta ficha.' });
+          return;
+        }
+        const conteudo = await documentStorage.ler(clienteId, documento.caminhoStorage);
+        response.writeHead(200, {
+          'Content-Type': documento.contentType,
+          'Content-Length': conteudo.length,
+          'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(documento.nomeArquivo)}`,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        response.end(conteudo);
+      } catch (error) {
+        sendDocumentError(response, error, 'Erro interno ao abrir o documento.');
+      }
       return;
     }
 
@@ -770,6 +829,32 @@ export function createCoolifyApi(
       sendJson(response, 500, { error: 'Erro interno ao consultar disponibilidade.' });
     }
   });
+}
+
+function sendDocumentError(response: ServerResponse, error: unknown, mensagem: string) {
+  if (
+    error instanceof AuthError ||
+    error instanceof AnamneseBusinessError ||
+    error instanceof RequestBodyError
+  ) {
+    sendJson(response, error.statusCode, { error: error.message });
+    return;
+  }
+  console.error(mensagem, error);
+  sendJson(response, 500, { error: mensagem });
+}
+
+async function readBinaryBody(request: IncomingMessage, limite: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buffer.length;
+    // Continua consumindo o corpo para conseguir responder, sem acumular o excesso.
+    if (total <= limite) chunks.push(buffer);
+  }
+  if (total > limite) throw new RequestBodyError('O arquivo deve ter até 10 MB.', 413);
+  return Buffer.concat(chunks);
 }
 
 async function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
