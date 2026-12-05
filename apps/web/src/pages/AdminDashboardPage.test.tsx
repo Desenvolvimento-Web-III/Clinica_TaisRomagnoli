@@ -15,6 +15,7 @@ import * as clientesAdminService from '@/services/clientes-admin-service';
 import * as indicadoresAdminService from '@/services/indicadores-admin-service';
 import * as lembretesAdminService from '@/services/lembretes-admin-service';
 import * as serviceRepository from '@/features/services/service-firestore-repository';
+import * as horariosService from '@/services/horarios-service';
 import {
   adminClientsFixture,
   clinicSettingsFixture,
@@ -147,6 +148,16 @@ describe('AdminDashboardPage', () => {
     );
     vi.spyOn(agendamentosService, 'alterarAgendamentoBackend');
     vi.spyOn(clientesAdminService, 'buscarClientesAdmin').mockResolvedValue(adminClientsFixture);
+    vi.spyOn(horariosService, 'buscarHorariosFuncionamento').mockResolvedValue({
+      intervaloPadraoMinutos: 30,
+      dias: Array.from({ length: 7 }, (_, dia) => ({
+        dia,
+        ativo: true,
+        turnos: [{ inicio: '08:30', fim: '18:00' }],
+        intervaloMinutos: 30,
+        intervalosManutencao: [],
+      })),
+    });
     vi.spyOn(settingsService, 'buscarConfiguracoesGerais').mockResolvedValue(clinicSettingsFixture);
     vi.spyOn(indicadoresAdminService, 'consultarPainelIndicadoresAdmin').mockResolvedValue(
       indicatorsFixture,
@@ -463,16 +474,16 @@ describe('AdminDashboardPage', () => {
     });
   });
 
-  it('abre e fecha o modal de novo agendamento presencial', () => {
+  it('abre e fecha o modal de novo agendamento presencial', async () => {
     renderDashboard();
 
     const botaoNovo = screen.getByRole('button', { name: /novo agendamento presencial/i });
     fireEvent.click(botaoNovo);
 
     expect(
-      screen.getByRole('heading', { name: /novo agendamento administrativo/i }),
+      await screen.findByRole('heading', { name: /novo agendamento administrativo/i }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText(/cliente cadastrado/i)).toBeRequired();
+    expect(screen.getByRole('combobox', { name: /cliente cadastrado/i })).toBeRequired();
     expect(screen.queryByLabelText(/nome do cliente/i)).not.toBeInTheDocument();
 
     const botaoCancelar = screen.getByRole('button', { name: /cancelar/i });
@@ -481,6 +492,50 @@ describe('AdminDashboardPage', () => {
     expect(
       screen.queryByRole('heading', { name: /novo agendamento administrativo/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it('pesquisa clientes por nome ou contato, mostra apenas serviços ativos e inicia no começo da jornada', async () => {
+    vi.mocked(serviceRepository.subscribeToServicesFromFirestore).mockImplementation((onUpdate) => {
+      onUpdate([
+        ...servicesFixture,
+        {
+          ...servicesFixture[0]!,
+          id: 'srv-inativo',
+          name: 'Serviço Inativo',
+          active: false,
+        },
+      ]);
+      return () => {};
+    });
+
+    renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: /novo agendamento presencial/i }));
+
+    await screen.findByRole('heading', { name: /novo agendamento administrativo/i });
+    const dataHora = screen.getByLabelText(/data e horário/i) as HTMLInputElement;
+    await waitFor(() => expect(dataHora.value).toMatch(/T08:30$/));
+
+    const buscaCliente = screen.getByRole('combobox', { name: /cliente cadastrado/i });
+    await waitFor(() => expect(buscaCliente).not.toBeDisabled());
+    fireEvent.focus(buscaCliente);
+    fireEvent.change(buscaCliente, { target: { value: 'mArIaNa' } });
+    expect(screen.getByRole('option', { name: /Mariana Silva/i })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Ana Carolina Santos/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /Mariana Silva/i }));
+    expect(buscaCliente).toHaveValue('Mariana Silva');
+
+    const servicoSelect = screen.getByLabelText(/procedimento/i) as HTMLSelectElement;
+    expect(
+      Array.from(servicoSelect.options).some((option) =>
+        option.textContent?.includes('Serviço Inativo'),
+      ),
+    ).toBe(false);
+
+    const [ano, mes, dia] = dataHora.value.slice(0, 10).split('-').map(Number);
+    const diaSeguinte = new Date(ano!, mes! - 1, dia! + 1);
+    const dataSeguinte = `${diaSeguinte.getFullYear()}-${String(diaSeguinte.getMonth() + 1).padStart(2, '0')}-${String(diaSeguinte.getDate()).padStart(2, '0')}`;
+    fireEvent.change(dataHora, { target: { value: `${dataSeguinte}T11:00` } });
+    expect(dataHora).toHaveValue(`${dataSeguinte}T08:30`);
   });
 
   it('chama logout ao clicar no botão Sair', async () => {
@@ -612,11 +667,11 @@ describe('AdminDashboardPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /novo agendamento presencial/i }));
 
-    await screen.findByRole('option', { name: 'Mariana Silva' });
-
-    fireEvent.change(screen.getByLabelText(/cliente cadastrado/i), {
-      target: { value: 'demo-client-1' },
-    });
+    const buscaCliente = screen.getByRole('combobox', { name: /cliente cadastrado/i });
+    await waitFor(() => expect(buscaCliente).not.toBeDisabled());
+    fireEvent.focus(buscaCliente);
+    fireEvent.change(buscaCliente, { target: { value: 'Mariana Silva' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Mariana Silva/i }));
 
     const alertaModal = await screen.findByTestId('modal-presencial-bloqueio-alerta');
     expect(alertaModal).toHaveTextContent(/ficha exige liberação médica/i);
@@ -665,10 +720,11 @@ describe('AdminDashboardPage', () => {
 
     renderDashboard();
     fireEvent.click(screen.getByRole('button', { name: /novo agendamento presencial/i }));
-    await screen.findByRole('option', { name: 'Mariana Silva' });
-    fireEvent.change(screen.getByLabelText(/cliente cadastrado/i), {
-      target: { value: 'demo-client-1' },
-    });
+    const buscaCliente = screen.getByRole('combobox', { name: /cliente cadastrado/i });
+    await waitFor(() => expect(buscaCliente).not.toBeDisabled());
+    fireEvent.focus(buscaCliente);
+    fireEvent.change(buscaCliente, { target: { value: 'Mariana Silva' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Mariana Silva/i }));
 
     expect(
       screen.getByText(/atendimento presencial confirmado sem sinal.*valor total será recebido/i),
