@@ -744,29 +744,37 @@ export function AdminClientProfilePage({
             description="Situação dos valores vinculados aos agendamentos."
           >
             {activeProfile.payments.length > 0 ? (
-              <ol className="divide-y divide-[var(--color-border-default)]">
-                {activeProfile.payments.map((payment) => (
-                  <li
-                    key={payment.id}
-                    className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div>
-                      <h3 className="text-sm font-semibold">{payment.description}</h3>
-                      <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                        Vencimento em {formatDate(payment.dueAt)}
-                      </p>
-                    </div>
-                    <div className="sm:text-right">
-                      <p className="text-sm font-bold">
-                        {currencyFormatter.format(payment.amountInCents / 100)}
-                      </p>
-                      <p className="mt-1 text-xs font-semibold text-[var(--color-text-secondary)]">
-                        {paymentLabels[payment.status]}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
+              <div
+                role="region"
+                aria-label="Lista de pagamentos do cliente"
+                tabIndex={0}
+                data-testid="admin-client-payment-history"
+                className="max-h-[60vh] overflow-y-auto overscroll-contain pr-2 sm:max-h-[32rem]"
+              >
+                <ol className="divide-y divide-[var(--color-border-default)]">
+                  {activeProfile.payments.map((payment) => (
+                    <li
+                      key={payment.id}
+                      className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div>
+                        <h3 className="text-sm font-semibold">{payment.description}</h3>
+                        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+                          Vencimento em {formatDate(payment.dueAt)}
+                        </p>
+                      </div>
+                      <div className="sm:text-right">
+                        <p className="text-sm font-bold">
+                          {currencyFormatter.format(payment.amountInCents / 100)}
+                        </p>
+                        <p className="mt-1 text-xs font-semibold text-[var(--color-text-secondary)]">
+                          {paymentLabels[payment.status]}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
             ) : (
               <p role="status" className="text-sm text-[var(--color-text-secondary)]">
                 Nenhum pagamento registrado para este cliente.
