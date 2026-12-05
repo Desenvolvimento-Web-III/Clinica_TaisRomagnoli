@@ -110,12 +110,12 @@ describe('FichaAnamnesePage', () => {
     expect(
       await screen.findByRole('heading', { name: /ficha de anamnese preenchida com sucesso!/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /editar respostas/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /sim, editar ficha/i })).toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: /1\. objetivo e queixa principal/i }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /editar respostas/i }));
+    fireEvent.click(screen.getByRole('button', { name: /sim, editar ficha/i }));
 
     expect(
       await screen.findByRole('heading', { name: /1\. objetivo e queixa principal/i }),
@@ -284,8 +284,12 @@ describe('FichaAnamnesePage', () => {
     expect(screen.getByText(/alergias: alergia a óleo de lavanda/i)).toBeInTheDocument();
     expect(screen.getByText(/relaxamento profundo e redução de estresse/i)).toBeInTheDocument();
 
-    // Testa botão "Editar Respostas"
-    const editarBtn = screen.getByRole('button', { name: /editar respostas/i });
+    const documento = screen.getByTestId('anamnese-documento');
+    expect(documento).toHaveTextContent('Histórico de saúde');
+    expect(documento).toHaveTextContent('Doenças cardíacasNão');
+
+    expect(screen.getByText('Deseja editar a ficha?')).toBeInTheDocument();
+    const editarBtn = screen.getByRole('button', { name: /sim, editar ficha/i });
     fireEvent.click(editarBtn);
 
     expect(
