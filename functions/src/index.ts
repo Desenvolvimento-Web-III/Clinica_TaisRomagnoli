@@ -10,6 +10,12 @@ export {
   processarLembretes,
 } from './routes/notificacoes.routes.js';
 export {
+  criarPerfil,
+  obterPerfil,
+  calcularRecorrenciaCliente,
+  listarClientesEndpoint,
+} from './routes/clientes.routes.js';
+export {
   obterHorariosFuncionamento,
   atualizarHorariosFuncionamento,
 } from './routes/horarios.routes.js';
@@ -58,13 +64,7 @@ import {
   ServicoBusinessError,
 } from './modules/servicos/servicos-service.js';
 import { FirestoreClientesRepository } from './modules/clientes/clientes-repository.js';
-import {
-  registrarPerfilCliente,
-  obterPerfilCliente,
-  calcularRecorrenciaMensalCliente,
-  listarClientes as listarClientesService,
-  ClienteBusinessError,
-} from './modules/clientes/clientes-service.js';
+import { ClienteBusinessError } from './modules/clientes/clientes-service.js';
 import { calcularOitoIndicadoresPainel } from './modules/indicadores/indicadores-service.js';
 import {
   FirestoreProfissionaisRepository,
@@ -917,174 +917,6 @@ export const obterServico = onRequest({ cors: true }, async (request, response) 
     }
     console.error('Erro ao obter serviço:', error);
     response.status(500).json({ error: 'Erro interno ao obter serviço.' });
-  }
-});
-
-/**
- * Registra o perfil básico do cliente após o cadastro no Firebase Auth.
- * Operação autenticada que vincula nome, telefone, email e preferências ao UID.
- */
-export const criarPerfil = onRequest({ cors: true }, async (request, response) => {
-  if (request.method !== 'POST') {
-    response.status(405).json({ error: 'Método não permitido. Use POST.' });
-    return;
-  }
-
-  try {
-    const user = await extrairUsuarioAutenticado(request.headers.authorization);
-    const firestore = getFirestore();
-    const auth = getAuth();
-    const repo = new FirestoreClientesRepository(firestore);
-    const notifRepo = new FirestoreNotificacoesRepository(firestore);
-
-    const perfil = await registrarPerfilCliente(request.body, user, repo, notifRepo, auth);
-
-    await registrarAuditoriaOperacao({
-      usuario: user,
-      acao: 'cliente.perfil_criado',
-      recurso: 'clientes',
-      recursoId: perfil.uid,
-      dadosAfetados: {
-        nome: perfil.nome,
-        email: perfil.email,
-        telefone: perfil.telefone,
-      },
-      ...extrairDadosRequisicao(request),
-    });
-
-    response.status(201).json({
-      mensagem: 'Perfil do cliente registrado com sucesso.',
-      dados: perfil,
-    });
-  } catch (error: unknown) {
-    if (responderErroNegocio(response, error)) {
-      return;
-    }
-    if (error && typeof error === 'object' && 'name' in error && error.name === 'ZodError') {
-      response.status(400).json({ error: 'Dados do perfil inválidos.', detalhes: error });
-      return;
-    }
-    console.error('Erro ao registrar perfil do cliente:', error);
-    response.status(500).json({ error: 'Erro interno ao registrar perfil do cliente.' });
-  }
-});
-
-/**
- * Consulta o perfil básico de um cliente.
- * Clientes podem consultar apenas seu próprio perfil; administradores podem consultar qualquer UID.
- */
-export const obterPerfil = onRequest({ cors: true }, async (request, response) => {
-  if (request.method !== 'GET') {
-    response.status(405).json({ error: 'Método não permitido. Use GET.' });
-    return;
-  }
-
-  try {
-    const user = await extrairUsuarioAutenticado(request.headers.authorization);
-    const targetUid = (request.query['uid'] as string) || user.uid;
-
-    const firestore = getFirestore();
-    const repo = new FirestoreClientesRepository(firestore);
-    const agendamentosRepo = new FirestoreAgendamentosRepository(firestore);
-
-    const perfil = await obterPerfilCliente(targetUid, user, repo, agendamentosRepo);
-    response.status(200).json({ dados: perfil });
-  } catch (error: unknown) {
-    if (responderErroNegocio(response, error)) {
-      return;
-    }
-    console.error('Erro ao consultar perfil do cliente:', error);
-    response.status(500).json({ error: 'Erro interno ao consultar perfil do cliente.' });
-  }
-});
-
-/**
- * Endpoint para cálculo e consulta da recorrência mensal do cliente.
- * Marca como recorrente quem concluir pelo menos duas sessões no mês.
- * Clientes podem consultar sua própria recorrência; administradores podem consultar qualquer cliente.
- */
-export const calcularRecorrenciaCliente = onRequest({ cors: true }, async (request, response) => {
-  if (request.method !== 'GET' && request.method !== 'POST') {
-    response.status(405).json({ error: 'Método não permitido. Use GET ou POST.' });
-    return;
-  }
-
-  try {
-    const user = await extrairUsuarioAutenticado(request.headers.authorization);
-    const targetUid =
-      (request.query['uid'] as string) ||
-      (request.body && typeof request.body === 'object' && 'uid' in request.body
-        ? String(request.body.uid)
-        : user.uid);
-
-    if (targetUid !== user.uid && !user.isAdmin) {
-      response.status(403).json({
-        error:
-          'Acesso negado. Você só tem permissão para calcular a recorrência da sua própria conta.',
-      });
-      return;
-    }
-
-    const mesReferencia =
-      (request.query['mesReferencia'] as string) ||
-      (request.body && typeof request.body === 'object' && 'mesReferencia' in request.body
-        ? String(request.body.mesReferencia)
-        : undefined);
-
-    const firestore = getFirestore();
-    const clientesRepo = new FirestoreClientesRepository(firestore);
-    const agendamentosRepo = new FirestoreAgendamentosRepository(firestore);
-
-    const recorrencia = await calcularRecorrenciaMensalCliente(
-      targetUid,
-      clientesRepo,
-      agendamentosRepo,
-      mesReferencia,
-    );
-
-    response.status(200).json({
-      sucesso: true,
-      dados: recorrencia,
-    });
-  } catch (error: unknown) {
-    if (responderErroNegocio(response, error)) {
-      return;
-    }
-    console.error('Erro ao calcular recorrência do cliente:', error);
-    response.status(500).json({ error: 'Erro interno ao calcular recorrência do cliente.' });
-  }
-});
-
-/**
- * Endpoint administrativo para listar todos os clientes cadastrados com busca textual.
- * Exclusivo para administradoras autenticadas.
- */
-export const listarClientesEndpoint = onRequest({ cors: true }, async (request, response) => {
-  if (request.method !== 'GET') {
-    response.status(405).json({ error: 'Método não permitido. Use GET.' });
-    return;
-  }
-
-  try {
-    const user = await extrairUsuarioAutenticado(request.headers.authorization);
-    const termoBusca =
-      typeof request.query['termoBusca'] === 'string'
-        ? request.query['termoBusca']
-        : typeof request.query['q'] === 'string'
-          ? request.query['q']
-          : undefined;
-
-    const firestore = getFirestore();
-    const repo = new FirestoreClientesRepository(firestore);
-
-    const clientes = await listarClientesService(user, repo, termoBusca);
-    response.status(200).json({ dados: clientes });
-  } catch (error: unknown) {
-    if (responderErroNegocio(response, error)) {
-      return;
-    }
-    console.error('Erro ao listar clientes:', error);
-    response.status(500).json({ error: 'Erro interno ao listar clientes.' });
   }
 });
 
